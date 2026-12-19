@@ -3,6 +3,9 @@ const ui = require('./ui');
 const host = require('./host');
 const status = require('./status');
 const bans = require('./bans');
+const sticky = require('./sticky');
+const servermap = require('./servermap');
+const backup = require('./backup');
 const db = require('./db');
 const voice = require('./voice');
 const apply = require('./apply');
@@ -93,8 +96,31 @@ const tempban = new SlashCommandBuilder().setName('tempban').setDescription('م�
   .addSubcommand(s => s.setName('remove').setDescription('فك المنع').addUserOption(o => o.setName('user').setDescription('العضو').setRequired(true)))
   .addSubcommand(s => s.setName('list').setDescription('قائمة الممنوعين'));
 
+const stickyCmd = new SlashCommandBuilder().setName('sticky').setDescription('تعليمات ثابتة لكل روم (ترجع تحت كل رسالة)').setDefaultMemberPermissions(ADMIN)
+  .addSubcommand(s => s.setName('set').setDescription('كتابة أو تعديل تعليمات روم')
+    .addChannelOption(o => o.setName('channel').setDescription('الروم').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true)))
+  .addSubcommand(s => s.setName('remove').setDescription('حذف تعليمات روم')
+    .addChannelOption(o => o.setName('channel').setDescription('الروم').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true)))
+  .addSubcommand(s => s.setName('list').setDescription('عرض الرومات اللي فيها تعليمات'));
+
+const MAPCH = [ChannelType.GuildText, ChannelType.GuildVoice, ChannelType.GuildAnnouncement, ChannelType.GuildForum, ChannelType.GuildStageVoice];
+const mapCmd = new SlashCommandBuilder().setName('map').setDescription('خريطة السيرفر: شرح كل روم').setDefaultMemberPermissions(ADMIN)
+  .addSubcommand(s => s.setName('add').setDescription('إضافة أو تعديل شرح روم')
+    .addChannelOption(o => o.setName('channel').setDescription('الروم').addChannelTypes(...MAPCH).setRequired(true)))
+  .addSubcommand(s => s.setName('remove').setDescription('حذف شرح روم من الخريطة')
+    .addChannelOption(o => o.setName('channel').setDescription('الروم').addChannelTypes(...MAPCH).setRequired(true)))
+  .addSubcommand(s => s.setName('list').setDescription('عرض الرومات المشروحة'))
+  .addSubcommand(s => s.setName('publish').setDescription('نشر الخريطة (وتتحدث لحالها بعدها)')
+    .addChannelOption(o => o.setName('channel').setDescription('الروم اللي تنزل فيه الخريطة').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
+    .addStringOption(o => o.setName('title').setDescription('عنوان الخريطة'))
+    .addStringOption(o => o.setName('image').setDescription('رابط صورة للخريطة')));
+
+const backupCmd = new SlashCommandBuilder().setName('backup').setDescription('إرسال نسخة احتياطية الحين على الخاص').setDefaultMemberPermissions(PermissionFlagsBits.Administrator);
+const restoreCmd = new SlashCommandBuilder().setName('restore').setDescription('استرجاع كل شي من ملف نسخة احتياطية').setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+  .addAttachmentOption(o => o.setName('file').setDescription('ملف النسخة (zip). لو تركته فاضي يستخدم آخر نسخة محفوظة محلياً'));
+
 async function register(client) {
-  const body = [setup, social, applyCmd, runCmd, statusCmd, hostCmd, tempban].map(c => c.toJSON());
+  const body = [setup, social, applyCmd, runCmd, statusCmd, hostCmd, tempban, stickyCmd, mapCmd, backupCmd, restoreCmd].map(c => c.toJSON());
   if (process.env.GUILD_ID) await client.guilds.cache.get(process.env.GUILD_ID)?.commands.set(body);
   else await client.application.commands.set(body);
   console.log('[commands] registered');
@@ -106,6 +132,10 @@ async function run(i) {
   if (i.commandName === 'تشغيل') return host.panel(i);
   if (i.commandName === 'حالة') return status.panel(i);
   if (i.commandName === 'host') return host.command(i);
+  if (i.commandName === 'backup') return backup.backupNow(i);
+  if (i.commandName === 'restore') return backup.restore(i);
+  if (i.commandName === 'sticky') return sticky.command(i);
+  if (i.commandName === 'map') return servermap.command(i);
   if (i.commandName === 'tempban') {
     const sub = i.options.getSubcommand();
     if (sub === 'list') {

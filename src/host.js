@@ -4,6 +4,7 @@ const { fork, spawn } = require('child_process');
 const AdmZip = require('adm-zip');
 const { ActionRowBuilder, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const ui = require('./ui');
+const events = require('./events');
 const { E } = require('./icons');
 const { isOwner } = require('./owner');
 const { BRAND } = require('./config');
@@ -16,7 +17,7 @@ fs.mkdirSync(BOTS, { recursive: true });
 
 let state = {};
 try { state = JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch {}
-const save = () => fs.writeFileSync(STATE, JSON.stringify(state, null, 1), { mode: 0o600 });
+const save = () => { fs.writeFileSync(STATE, JSON.stringify(state, null, 1), { mode: 0o600 }); events.emit('change', 'hosted'); };
 const procs = new Map();
 const sessions = new Map();
 
@@ -94,6 +95,14 @@ function patchFiles(dir, token) {
 const isRunning = n => { const r = procs.get(n); return !!r && !r.exited; };
 const running = () => [...procs.values()].filter(r => !r.exited).map(r => ({ name: r.name, tag: state[r.name]?.tag || r.name }));
 
+// كل بوت مستضاف ياخذ بورت خاص (يبدأ من PORT+1) عشان ما يتعارض مع Teem Leo
+function nextPort() {
+  const used = new Set([...procs.values()].filter(r => !r.exited).map(r => r.port));
+  let p = (parseInt(process.env.PORT) || 3000) + 1;
+  while (used.has(p)) p++;
+  return p;
+}
+
 async function start(name, entry, token, { install = true, restarts = 0 } = {}) {
   const dir = path.join(BOTS, name), abs = path.resolve(dir, entry);
   if (!fs.existsSync(dir)) throw new Error('المجلد غير موجود');
@@ -114,13 +123,14 @@ async function start(name, entry, token, { install = true, restarts = 0 } = {}) 
   }
   patchFiles(dir, token);
 
-  const env = { PATH: process.env.PATH, HOME: process.env.HOME || dir, NODE_ENV: 'production', TOKEN: token, DISCORD_TOKEN: token, BOT_TOKEN: token, token, HOST_PRESENCE: JSON.stringify(state[name]?.presence || null) };
+  const port = nextPort();
+  const env = { PORT: String(port), PATH: process.env.PATH, HOME: process.env.HOME || dir, NODE_ENV: 'production', TOKEN: token, DISCORD_TOKEN: token, BOT_TOKEN: token, token, HOST_PRESENCE: JSON.stringify(state[name]?.presence || null) };
   Object.keys(env).forEach(k => env[k] === undefined && delete env[k]);
   const py = abs.endsWith('.py');
   const child = py ? spawn('python3', [abs], { cwd: dir, env }) : fork(abs, [], { cwd: dir, env, silent: true, execArgv: ['--require', PRELOAD] });
 
   const old = procs.get(name);
-  const rec = { name, entry, child, log: old ? old.log.slice(-50) : [], startedAt: Date.now(), exited: false, stopping: false, restarts };
+  const rec = { name, entry, child, log: old ? old.log.slice(-50) : [], startedAt: Date.now(), port, exited: false, stopping: false, restarts };
   const push = d => { for (const l of String(d).split('\n')) if (l.trim()) { rec.log.push(l.replaceAll(token, '***').slice(0, 400)); if (rec.log.length > 200) rec.log.shift(); } };
   child.stdout?.on('data', push); child.stderr?.on('data', push);
   child.on('error', e => push('[error] ' + e.message));
@@ -152,7 +162,7 @@ async function stop(name) {
 function autostart() {
   for (const [name, s] of Object.entries(state)) {
     if (name.startsWith('_') || !s.running) continue;
-    start(name, s.entry, s.token, { install: false }).catch(e => console.error('[host] autostart', name, e.message));
+    start(name, s.entry, s.token).catch(e => console.error('[host] autostart', name, e.message));
   }
 }
 
@@ -260,6 +270,7 @@ async function command(i) {
     try {
       const buf = Buffer.from(await (await fetch(att.url)).arrayBuffer());
       const n = extract(buf, name);
+      events.emit('change', 'bots');
       return i.editReply(`${E('check')} تم رفع **${name}** (${n} ملف). الحين استخدم \`/تشغيل\`.`);
     } catch (e) { return i.editReply(`${E('cross')} ${e.message}`); }
   }
@@ -293,4 +304,11 @@ async function autocomplete(i) {
   return i.respond(folders().filter(n => n.includes(q)).slice(0, 25).map(n => ({ name: n, value: n })));
 }
 
-module.exports = { panel, handle, command, autocomplete, autostart, running, setPresence, getTeem, setTeem };
+async function stopAll() { for (const n of [...procs.keys()]) await stop(n); }
+function reload() {
+  let s = {}; try { s = JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch {}
+  for (const k of Object.keys(state)) delete state[k];
+  Object.assign(state, s);
+}
+
+module.exports = { stopAll, reload, panel, handle, command, autocomplete, autostart, running, setPresence, getTeem, setTeem };
