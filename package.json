@@ -1,6 +1,6 @@
 {
   "name": "teem-leo-bot",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
@@ -10,9 +10,14 @@
     "@napi-rs/canvas": "^0.1.65",
     "adm-zip": "^0.5.16",
     "discord.js": "^14.19.3",
-    "dotenv": "^16.4.5"
+    "dotenv": "^16.4.5",
+    "@discordjs/voice": "^0.18.0",
+    "opusscript": "^0.1.1",
+    "libsodium-wrappers": "^0.7.15"
   },
   "optionalDependencies": {
-    "tiktok-live-connector": "*"
+    "tiktok-live-connector": "*",
+    "ffmpeg-static": "^5.2.0",
+    "gif-encoder-2": "^1.0.5"
   }
 }
