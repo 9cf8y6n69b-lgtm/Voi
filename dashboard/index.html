@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Teem Leo • Dashboard</title>
+<style>
+:root{--bg:#1a1b1e;--panel:#2b2d31;--panel2:#232428;--line:#3a3c42;--txt:#dbdee1;--mut:#949ba4;--btn:#4e5058;--btnh:#5d6069}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;font-size:15px}
+header{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:12px 16px;background:var(--panel2);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5;flex-wrap:wrap}
+h1{font-size:17px;margin:0}
+nav{display:flex;gap:6px;padding:10px 16px;overflow-x:auto;background:var(--panel2);border-bottom:1px solid var(--line)}
+main{max-width:980px;margin:0 auto;padding:16px}
+button,select,input,textarea{font:inherit;color:var(--txt);background:var(--btn);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+button{cursor:pointer;white-space:nowrap}button:hover{background:var(--btnh)}
+button.on{background:#6b6e76}
+input,select,textarea{background:var(--panel2);width:100%}
+textarea{min-height:70px;resize:vertical}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+.card h2{font-size:15px;margin:0 0 10px;color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stat{background:var(--panel2);border-radius:10px;padding:12px;border:1px solid var(--line)}
+.stat b{display:block;font-size:22px;color:#fff;margin-top:4px}.stat span{color:var(--mut);font-size:13px}
+.row{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.row:last-child{border-bottom:0}
+.mut{color:var(--mut);font-size:13px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.form label{display:block;font-size:13px;color:var(--mut);margin-bottom:4px}
+.acts{display:flex;gap:6px;flex-wrap:wrap}
+pre{background:#111214;border:1px solid var(--line);border-radius:8px;padding:10px;max-height:340px;overflow:auto;direction:ltr;text-align:left;font-size:12px;white-space:pre-wrap;word-break:break-all}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#111214;border:1px solid var(--line);padding:10px 16px;border-radius:10px;max-width:90vw;display:none;z-index:9;white-space:pre-wrap}
+.login{max-width:340px;margin:12vh auto;padding:0 16px}
+a{color:var(--txt)}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast"></div>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let G = null, GUILDS = [], TAB = 'overview', INFO = null;
+
+function toast(t) { const e = $('#toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => e.style.display = 'none', 5000); }
+async function api(p, body) {
+  const r = await fetch('/api/' + p, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'X-TL': '1' }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && p !== 'login') { login(); throw new Error('سجّل دخول'); }
+  if (!r.ok) throw new Error(j.error || 'خطأ');
+  return j;
+}
+const act = async (fn, ok) => { try { const r = await fn(); if (ok) toast(ok); return r; } catch (e) { toast('⚠ ' + e.message); } };
+const ago = ms => ms ? new Date(ms).toLocaleString('ar') : '—';
+const dur = s => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return (d ? d + 'ي ' : '') + h + 'س ' + m + 'د'; };
+
+function login() {
+  $('#app').innerHTML = `<div class="login"><div class="card"><h2>Teem Leo Dashboard</h2>
+  <label class="mut">كلمة السر</label><input id="pw" type="password" autofocus>
+  <p><button id="go" style="width:100%">دخول</button></p></div></div>`;
+  const go = async () => { try { await api('login', { password: $('#pw').value }); boot(); } catch (e) { toast('⚠ ' + e.message); } };
+  $('#go').onclick = go; $('#pw').onkeydown = e => e.key === 'Enter' && go();
+}
+
+async function boot() {
+  let me; try { me = await api('me'); } catch { return login(); }
+  GUILDS = me.guilds; G = G && GUILDS.some(g => g.id === G) ? G : GUILDS[0]?.id;
+  INFO = G ? await api('guild?id=' + G) : null;
+  shell(); show(TAB);
+}
+
+const TABS = [['overview', 'نظرة عامة'], ['social', 'السوشل'], ['bots', 'البوتات المستضافة'], ['status', 'الحالة'], ['backup', 'النسخ الاحتياطي'], ['settings', 'الإعدادات']];
+function shell() {
+  $('#app').innerHTML = `<header><h1>Teem Leo • Dashboard</h1><div class="acts">
+    <select id="gsel" style="width:auto">${GUILDS.map(g => `<option value="${g.id}" ${g.id === G ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select>
+    <button id="out">خروج</button></div></header>
+    <nav>${TABS.map(([k, n]) => `<button data-t="${k}" class="${k === TAB ? 'on' : ''}">${n}</button>`).join('')}</nav><main id="main"></main>`;
+  $('#gsel').onchange = async e => { G = e.target.value; INFO = await api('guild?id=' + G); show(TAB); };
+  $('#out').onclick = async () => { await api('logout', {}); login(); };
+  document.querySelectorAll('nav button').forEach(b => b.onclick = () => show(b.dataset.t));
+}
+function show(t) {
+  TAB = t;
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  $('#main').innerHTML = '<p class="mut">جاري التحميل...</p>';
+  views[t]().catch(e => { $('#main').innerHTML = `<div class="card">⚠ ${esc(e.message)}</div>`; });
+}
+
+const views = {
+  async overview() {
+    const o = await api('overview');
+    const run = o.hosted.filter(b => b.running).length;
+    $('#main').innerHTML = `<div class="grid">
+      <div class="stat"><span>البوت</span><b>${esc(o.tag)}</b></div>
+      <div class="stat"><span>Ping</span><b>${o.ping}ms</b></div>
+      <div class="stat"><span>مدة التشغيل</span><b>${dur(o.uptime)}</b></div>
+      <div class="stat"><span>السيرفرات / الأعضاء</span><b>${o.guilds} / ${o.members}</b></div>
+      <div class="stat"><span>بوتات مستضافة (شغّالة)</span><b>${run} / ${o.hosted.length}</b></div>
+      <div class="stat"><span>حسابات السوشل</span><b>${o.social}</b></div></div><br>
+      ${o.socialErrors ? `<div class="card">⚠ ${o.socialErrors} حساب سوشل فيه خطأ، شوف تبويب السوشل.</div>` : ''}
+      <div class="card"><h2>آخر نسخة احتياطية</h2>${o.backups[0] ? `${esc(o.backups[0].name)} • ${ago(o.backups[0].mtime)}` : 'ما فيه نسخ بعد'}</div>`;
+  },
+
+  async social() {
+    const list = await api('social?guild=' + G);
+    const I = INFO || { channels: [], roles: [], platforms: [] };
+    $('#main').innerHTML = `
+    <div class="card"><h2>ربط حساب جديد</h2><div class="form">
+      <div><label>المنصة</label><select id="s_p">${I.platforms.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></div>
+      <div><label>اليوزر أو الرابط</label><input id="s_u" placeholder="@name أو رابط الحساب"></div>
+      <div><label>روم الإشعارات</label><select id="s_c">${I.channels.map(c => `<option value="${c.id}"># ${esc(c.name)}</option>`).join('')}</select></div>
+      <div><label>النوع</label><select id="s_m"><option value="all">الكل (بث + مقاطع)</option><option value="live">البث فقط</option><option value="posts">المقاطع فقط</option></select></div>
+      <div><label>المنشن</label><select id="s_mn"><option value="none">بدون</option><option value="everyone">@everyone</option><option value="here">@here</option><option value="role">رتبة</option></select></div>
+      <div id="s_rw" style="display:none"><label>الرتبة</label><select id="s_r">${I.roles.map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join('')}</select></div>
+    </div><p><label class="mut">رسالة مخصصة (اختياري): {mention} {user} {title} {url} {platform}</label><textarea id="s_msg"></textarea></p>
+    <button id="s_add">ربط وفحص</button></div>
+    <div class="card"><h2>الحسابات المربوطة (${list.length})</h2>${list.map(s => `<div class="row"><div><b>${esc(s.platform)}</b> ${esc(s.username)} → #${esc(s.channel)}<div class="mut">${s.mode} • منشن: ${s.mention} • ${s.err ? '⚠ ' + esc(s.err) : '✓ آخر فحص ' + ago(s.lastCheck)}</div></div>
+      <div class="acts"><button data-test="${s.id}">تجربة</button><button data-del="${s.id}">حذف</button></div></div>`).join('') || '<p class="mut">ما فيه حسابات.</p>'}</div>`;
+    $('#s_mn').onchange = e => $('#s_rw').style.display = e.target.value === 'role' ? '' : 'none';
+    $('#s_add').onclick = async () => {
+      const r = await act(() => api('social/add', { guild: G, platform: $('#s_p').value, username: $('#s_u').value, channel: $('#s_c').value, mode: $('#s_m').value, mention: $('#s_mn').value, role: $('#s_r').value, message: $('#s_msg').value }));
+      if (r) { toast('✓ تم الربط\n' + (r.found.live ? '🔴 مباشر: ' + r.found.live : r.found.latest ? 'آخر منشور: ' + r.found.latest : 'ما لقيت بث أو منشورات حالياً')); show('social'); }
+    };
+    document.querySelectorAll('[data-test]').forEach(b => b.onclick = () => act(() => api('social/test', { guild: G, id: b.dataset.test }), 'تم إرسال إشعار تجريبي'));
+    document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (confirm('حذف الحساب؟')) { await act(() => api('social/remove', { guild: G, id: b.dataset.del })); show('social'); } });
+  },
+
+  async bots() {
+    const bots = await api('bots');
+    $('#main').innerHTML = `<div class="card"><h2>البوتات المستضافة</h2>${bots.map(b => `<div class="row"><div><b>${esc(b.name)}</b> ${b.tag ? '• ' + esc(b.tag) : ''}
+      <div class="mut">${b.running ? 'شغّال' : 'متوقف'} • ${esc(b.entry || '—')}${b.startedAt ? ' • منذ ' + ago(b.startedAt) : ''}</div></div>
+      <div class="acts"><button data-r="${b.name}">إعادة تشغيل</button>${b.running ? `<button data-s="${b.name}">إيقاف</button>` : ''}<button data-l="${b.name}">السجل</button></div></div>`).join('') || '<p class="mut">ما فيه بوتات. أضف بوت من ديسكورد بـ /host upload ثم /تشغيل.</p>'}</div><div id="logs"></div>`;
+    document.querySelectorAll('[data-r]').forEach(b => b.onclick = async () => { await act(() => api('bots/restart', { name: b.dataset.r }), 'تمت إعادة التشغيل'); show('bots'); });
+    document.querySelectorAll('[data-s]').forEach(b => b.onclick = async () => { await act(() => api('bots/stop', { name: b.dataset.s }), 'تم الإيقاف'); show('bots'); });
+    document.querySelectorAll('[data-l]').forEach(b => b.onclick = async () => { const r = await act(() => api('bots/logs?name=' + encodeURIComponent(b.dataset.l))); if (r) $('#logs').innerHTML = `<div class="card"><h2>سجل ${esc(b.dataset.l)}</h2><pre>${esc(r.lines.join('\n') || 'لا يوجد سجل')}</pre></div>`; });
+  },
+
+  async status() {
+    const p = await api('presence');
+    const cur = p.teem || { status: 'online', type: 0, text: '', url: '' };
+    $('#main').innerHTML = `<div class="card"><h2>التحكم بالحالة</h2><div class="form">
+      <div><label>البوت</label><select id="p_t">${p.targets.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select></div>
+      <div><label>الحالة</label><select id="p_s">${[['online', 'Online'], ['idle', 'Idle'], ['dnd', 'Do Not Disturb'], ['invisible', 'Invisible']].map(([v, n]) => `<option value="${v}" ${cur.status === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+      <div><label>نوع النشاط</label><select id="p_y">${[[0, 'Playing'], [1, 'Streaming'], [3, 'Watching'], [2, 'Listening'], [5, 'Competing']].map(([v, n]) => `<option value="${v}" ${Number(cur.type) === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+      <div><label>النص</label><input id="p_x" value="${esc(cur.text)}" maxlength="100"></div>
+      <div><label>رابط البث (لـ Streaming: تويتش/يوتيوب)</label><input id="p_u" value="${esc(cur.url)}"></div></div>
+      <p class="acts"><button id="p_go">تطبيق</button><button id="p_clr">مسح النشاط</button></p></div>`;
+    const send = clear => act(() => api('presence', { target: $('#p_t').value, status: $('#p_s').value, type: $('#p_y').value, text: clear ? '' : $('#p_x').value, url: $('#p_u').value }), 'تم التطبيق');
+    $('#p_go').onclick = () => send(false); $('#p_clr').onclick = async () => { $('#p_x').value = ''; send(true); };
+  },
+
+  async backup() {
+    const l = await api('backups');
+    $('#main').innerHTML = `<div class="card"><h2>النسخ الاحتياطي</h2><p><button id="b_now">إرسال نسخة الحين (على الخاص)</button></p>
+      <p class="mut">الملفات فيها توكنات البوتات المستضافة، لا تشاركها.</p>
+      ${l.map(f => `<div class="row"><div>${esc(f.name)}<div class="mut">${(f.size / 1048576).toFixed(2)}MB • ${ago(f.mtime)}</div></div><a href="/api/backups/download?name=${encodeURIComponent(f.name)}"><button>تحميل</button></a></div>`).join('') || '<p class="mut">ما فيه نسخ.</p>'}</div>`;
+    $('#b_now').onclick = async () => { await act(() => api('backups/now', {}), 'تمت العملية، تحقق من الخاص'); show('backup'); };
+  },
+
+  async settings() {
+    const s = await api('settings?guild=' + G);
+    const sec = (title, rows) => `<div class="card"><h2>${title}</h2>${rows || '<p class="mut">لا يوجد.</p>'}</div>`;
+    $('#main').innerHTML =
+      sec('الممنوعين من الرومات المؤقتة', s.bans.map(b => `<div class="row"><div><code>${esc(b.id)}</code><div class="mut">${b.until ? 'ينتهي ' + ago(b.until) : 'دائم'} ${esc(b.reason || '')}</div></div><button data-ub="${b.id}">فك المنع</button></div>`).join('')) +
+      sec('تعليمات الرومات (Sticky)', s.sticky.map(x => `<div class="row"><div>#${esc(x.channel)}<div class="mut">${esc(x.title || '')} ${esc(x.text)}</div></div><button data-ds="${x.id}">حذف</button></div>`).join('')) +
+      sec('خريطة السيرفر', s.map.map(x => `<div class="row"><div>#${esc(x.channel)}<div class="mut">${esc(x.text)}</div></div><button data-dm="${x.id}">حذف</button></div>`).join('')) +
+      sec('التقديمات', s.forms.map(f => `<div class="row"><div><b>${esc(f.name)}</b> — ${esc(f.title)}<div class="mut">${f.questions} أسئلة • ${f.open ? 'مفتوح' : 'مقفل'}</div></div></div>`).join('')) +
+      `<div class="card">بلاغات مفتوحة: <b>${s.reports}</b></div>`;
+    const bind = (attr, path, key) => document.querySelectorAll(`[${attr}]`).forEach(b => b.onclick = async () => { if (confirm('متأكد؟')) { await act(() => api(path, { guild: G, id: b.getAttribute(attr) })); show('settings'); } });
+    bind('data-ub', 'settings/unban'); bind('data-ds', 'settings/sticky-remove'); bind('data-dm', 'settings/map-remove');
+  },
+};
+
+boot();
+</script>
+</body>
+</html>
