@@ -10,12 +10,13 @@ const V2 = MessageFlags.IsComponentsV2;
 const EPH = MessageFlags.Ephemeral;
 const text = t => new TextDisplayBuilder().setContent(t);
 
-function box({ title, body, thumb, image, rows = [], footer }) {
+function box({ title, body, thumb, image, images = [], rows = [], footer }) {
   const c = new ContainerBuilder().setAccentColor(GRAY);
   const head = [title && `## ${title}`, body].filter(Boolean).join('\n');
   if (head && thumb) c.addSectionComponents(new SectionBuilder().addTextDisplayComponents(text(head)).setThumbnailAccessory(new ThumbnailBuilder().setURL(thumb)));
   else if (head) c.addTextDisplayComponents(text(head));
-  if (image) c.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(image)));
+  const imgs = [...(image ? [image] : []), ...images];
+  if (imgs.length) c.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(...imgs.map(u => new MediaGalleryItemBuilder().setURL(u))));
   if (rows.length) {
     c.addSeparatorComponents(new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small));
     rows.forEach(r => c.addActionRowComponents(r));

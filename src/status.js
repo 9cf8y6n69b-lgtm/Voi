@@ -81,4 +81,4 @@ function applySaved(client) {
   if (p) client.user.setPresence(toPresence(p));
 }
 
-module.exports = { panel, handle, applySaved };
+module.exports = { panel, handle, applySaved, toPresence };

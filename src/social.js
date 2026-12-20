@@ -32,26 +32,33 @@ const providers = {
       const u = sub.username;
       if (/^UC[\w-]{22}$/.test(u)) sub.meta.cid = u;
       else {
-        const t = await txt(`https://www.youtube.com/${u.startsWith('@') ? u : '@' + u}`);
+        const t = await txt(`https://www.youtube.com/${u.startsWith('@') ? u : '@' + u}`, { Cookie: 'CONSENT=YES+1' });
         const m = t.match(/"channelId":"(UC[\w-]{22})"/) || t.match(/channel\/(UC[\w-]{22})/);
-        if (!m) throw new Error('ما لقيت قناة اليوتيوب');
+        if (!m) throw new Error('ما لقيت قناة اليوتيوب، تأكد من اليوزر (@handle) أو رابط القناة');
         sub.meta.cid = m[1];
       }
     }
     const out = { live: null, posts: null };
+    const xml = await txt(`https://www.youtube.com/feeds/videos.xml?channel_id=${sub.meta.cid}`);
+    const vids = [...xml.matchAll(/<entry>[\s\S]*?<\/entry>/g)].slice(0, 5).map(m => {
+      const id = (m[0].match(/<yt:videoId>(.*?)<\/yt:videoId>/) || [])[1];
+      return { id, title: dec((m[0].match(/<title>([\s\S]*?)<\/title>/) || [])[1] || ''), url: `https://www.youtube.com/watch?v=${id}`, thumb: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` };
+    });
+    if (sub.mode !== 'live') out.posts = vids;
     if (sub.mode !== 'posts') {
-      const t = await txt(`https://www.youtube.com/channel/${sub.meta.cid}/live`, { Cookie: 'CONSENT=YES+1' });
-      const vid = (t.match(/<link rel="canonical" href="https:\/\/www\.youtube\.com\/watch\?v=([\w-]{11})"/) || [])[1];
-      if (vid && /"isLive":true/.test(t)) {
-        out.live = { id: vid, title: dec((t.match(/<meta name="title" content="([^"]*)"/) || [])[1] || 'Live now'), url: `https://www.youtube.com/watch?v=${vid}`, thumb: `https://i.ytimg.com/vi/${vid}/maxresdefault_live.jpg?t=${Date.now()}` };
+      try {
+        const t = await txt(`https://www.youtube.com/channel/${sub.meta.cid}/live`, { Cookie: 'CONSENT=YES+1' });
+        const vid = (t.match(/<link rel="canonical" href="https:\/\/www\.youtube\.com\/watch\?v=([\w-]{11})"/) || [])[1];
+        if (vid && /"isLive":true/.test(t)) out.live = { id: vid, title: dec((t.match(/<meta name="title" content="([^"]*)"/) || [])[1] || 'Live now'), url: `https://www.youtube.com/watch?v=${vid}`, thumb: `https://i.ytimg.com/vi/${vid}/maxresdefault_live.jpg?t=${Date.now()}` };
+      } catch { /* نجرب الطريقة الثانية */ }
+      if (!out.live) {
+        for (const v of vids.slice(0, 3)) {
+          try {
+            const t = await txt(v.url, { Cookie: 'CONSENT=YES+1' });
+            if (/"isLiveNow":true/.test(t)) { out.live = { id: v.id, title: v.title, url: v.url, thumb: `https://i.ytimg.com/vi/${v.id}/maxresdefault_live.jpg?t=${Date.now()}` }; break; }
+          } catch { /* تخطي */ }
+        }
       }
-    }
-    if (sub.mode !== 'live') {
-      const xml = await txt(`https://www.youtube.com/feeds/videos.xml?channel_id=${sub.meta.cid}`);
-      out.posts = [...xml.matchAll(/<entry>[\s\S]*?<\/entry>/g)].slice(0, 5).map(m => {
-        const id = (m[0].match(/<yt:videoId>(.*?)<\/yt:videoId>/) || [])[1];
-        return { id, title: dec((m[0].match(/<title>([\s\S]*?)<\/title>/) || [])[1] || ''), url: `https://www.youtube.com/watch?v=${id}`, thumb: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` };
-      });
     }
     return out;
   },
@@ -89,8 +96,10 @@ const providers = {
       const Conn = lib.TikTokLiveConnection || lib.WebcastPushConnection;
       const c = new Conn(u);
       let live = false;
-      if (c.fetchIsLive) live = await c.fetchIsLive().catch(() => false);
-      else { const info = await c.getRoomInfo().catch(() => null); live = info?.status === 2; }
+      try {
+        if (c.fetchIsLive) live = await c.fetchIsLive();
+        else { const info = await c.getRoomInfo(); live = info?.status === 2; }
+      } catch (e) { throw new Error('تيك توك: ' + (e?.message || e)); }
       if (live) out.live = { id: 'live', title: `@${u} is live on TikTok`, url: `https://www.tiktok.com/@${u}/live` };
     }
     if (sub.mode !== 'live') {
@@ -130,7 +139,7 @@ function mentionOf(m) {
   if (m.type === 'role') return `<@&${m.id}>`;
   return '';
 }
-async function notify(client, gid, sub, kind, item) {
+async function notify(client, gid, sub, kind, item, isTest = false) {
   const ch = await client.channels.fetch(sub.channelId).catch(() => null);
   if (!ch) return;
   const live = kind === 'live';
@@ -141,7 +150,7 @@ async function notify(client, gid, sub, kind, item) {
     body: `${E('p_' + sub.platform)} **${sub.username}** • ${NAMES[sub.platform]}\n${item.title || ''}`,
     image: item.thumb,
     rows: [ui.row(ui.linkBtn(item.url, live ? 'Watch' : 'Open', live ? 'live' : 'link'))],
-    footer: BRAND,
+    footer: BRAND + (isTest ? ' • تجربة' : ''),
   });
   const parse = [];
   if (sub.mention?.type === 'everyone' || sub.mention?.type === 'here') parse.push('everyone');
@@ -152,15 +161,20 @@ async function pollOne(client, gid, sub) {
   const res = await providers[sub.platform](sub);
   const st = (sub.state ||= { seen: [], liveId: null, init: false });
   if (sub.mode !== 'posts') {
-    if (res.live) { if (st.liveId !== res.live.id) { st.liveId = res.live.id; await notify(client, gid, sub, 'live', res.live); } }
-    else st.liveId = null;
+    if (res.live) {
+      if (st.liveId !== res.live.id) { await notify(client, gid, sub, 'live', res.live); st.liveId = res.live.id; }
+    } else st.liveId = null;
   }
   if (sub.mode !== 'live' && res.posts) {
-    const fresh = res.posts.filter(x => !st.seen.includes(x.id));
-    if (st.init) for (const x of fresh.reverse()) await notify(client, gid, sub, 'post', x);
-    st.seen = [...new Set([...res.posts.map(x => x.id), ...st.seen])].slice(0, 60);
+    if (!st.init) st.seen = res.posts.map(x => x.id);
+    else {
+      const fresh = res.posts.filter(x => !st.seen.includes(x.id));
+      for (const x of fresh.reverse()) { await notify(client, gid, sub, 'post', x); st.seen.unshift(x.id); } // يتسجل بعد نجاح الإرسال فقط
+    }
+    st.seen = st.seen.slice(0, 60);
   }
   st.init = true;
+  sub.lastCheck = Date.now();
 }
 
 function start(client) {
@@ -178,4 +192,51 @@ function start(client) {
   client.once('ready', () => { setTimeout(loop, 10000); setInterval(loop, every); });
 }
 
-module.exports = { start, NAMES };
+/* ---------- ربط / تجربة ---------- */
+function normalize(platform, input) {
+  let u = String(input || '').trim();
+  if (platform === 'rss') return u;
+  if (/^https?:\/\//i.test(u)) {
+    try {
+      const parts = new URL(u).pathname.split('/').filter(Boolean);
+      if (platform === 'youtube') {
+        if (parts[0] === 'channel' && parts[1]) return parts[1];
+        if (parts[0]?.startsWith('@')) return parts[0];
+        if ((parts[0] === 'c' || parts[0] === 'user') && parts[1]) return '@' + parts[1];
+        u = parts[0] || u;
+      } else u = parts[0] || u;
+    } catch { /* نخليه كما هو */ }
+  }
+  u = u.split(/[/?#]/)[0];
+  return platform === 'youtube' ? u : u.replace(/^@/, '');
+}
+
+async function addSub(client, guildId, o) {
+  if (!providers[o.platform] || o.platform.startsWith('_')) throw new Error('منصة غير مدعومة');
+  const username = normalize(o.platform, o.username);
+  if (!username) throw new Error('اكتب اليوزر أو رابط الحساب');
+  if (o.mention?.type === 'role' && !o.mention.id) throw new Error('حدد الرتبة للمنشن');
+  const ch = await client.channels.fetch(o.channelId).catch(() => null);
+  if (!ch?.permissionsFor?.(client.user)?.has(['ViewChannel', 'SendMessages'])) throw new Error('البوت ما عنده صلاحية الإرسال في هذا الروم');
+  const sub = {
+    id: Math.random().toString(36).slice(2, 8), platform: o.platform, username, channelId: o.channelId,
+    mode: o.mode || 'all', mention: o.mention || { type: 'none' }, message: o.message || null,
+  };
+  let res;
+  try { res = await providers[o.platform](sub); }
+  catch (e) { throw new Error(`ما قدرت أوصل للحساب: ${e.message}`); }
+  sub.state = { seen: (res.posts || []).map(x => x.id), liveId: res.live?.id || null, init: true };
+  sub.lastCheck = Date.now();
+  db.guild(guildId).social.push(sub); db.save();
+  return { sub, found: { live: res.live?.title || null, latest: res.posts?.[0]?.title || null } };
+}
+
+async function sendTest(client, guildId, sub) {
+  const res = await providers[sub.platform](sub);
+  const item = res.live || res.posts?.[0];
+  if (!item) throw new Error('ما فيه بث حالي ولا منشورات أرسلها للتجربة');
+  await notify(client, guildId, sub, res.live ? 'live' : 'post', item, true);
+  return res.live ? 'live' : 'post';
+}
+
+module.exports = { start, NAMES, addSub, sendTest, normalize };

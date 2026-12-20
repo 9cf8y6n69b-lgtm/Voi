@@ -6,10 +6,12 @@ const bans = require('./bans');
 const sticky = require('./sticky');
 const servermap = require('./servermap');
 const backup = require('./backup');
+const extra = require('./commands2');
 const db = require('./db');
 const voice = require('./voice');
 const apply = require('./apply');
 const { NAMES } = require('./social');
+const socialSys = require('./social');
 const { E } = require('./icons');
 const { BRAND } = require('./config');
 
@@ -26,7 +28,10 @@ const setup = new SlashCommandBuilder().setName('setup').setDescription('إعد�
   .addSubcommand(s => s.setName('logs').setDescription('تحديد روم لوقات الفويس')
     .addStringOption(o => o.setName('type').setDescription('نوع اللوق').setRequired(true).addChoices(
       { name: 'الكل', value: 'all' }, { name: 'دخول', value: 'join' }, { name: 'خروج/فصل', value: 'leave' },
-      { name: 'نقل', value: 'move' }, { name: 'ميوت', value: 'mute' }, { name: 'ديفن', value: 'deafen' }))
+      { name: 'نقل', value: 'move' }, { name: 'ميوت', value: 'mute' }, { name: 'ديفن', value: 'deafen' },
+      { name: 'إنشاء/حذف الرومات المؤقتة', value: 'room' }, { name: 'توثيق/حظر الرومات', value: 'trust' }, { name: 'الإدارة (باند/تايم/تحذير)', value: 'mod' },
+      { name: 'السجن', value: 'jail' }, { name: 'المخالفات الصوتية', value: 'violation' }, { name: 'حذف رسائل', value: 'msgdelete' },
+      { name: 'تعديل رسائل', value: 'msgedit' }, { name: 'حذف صور', value: 'msgimage' }))
     .addChannelOption(o => o.setName('channel').setDescription('الروم (يدعم المنتدى/threads only)').addChannelTypes(...LOGCH).setRequired(true)))
   .addSubcommand(s => s.setName('logs-auto').setDescription('إنشاء كاتجوري وقنوات اللوقات تلقائياً (مخفية عن الأعضاء)'))
   .addSubcommand(s => s.setName('image').setDescription('صورة لوحة التحكم')
@@ -41,13 +46,14 @@ const setup = new SlashCommandBuilder().setName('setup').setDescription('إعد�
 const social = new SlashCommandBuilder().setName('social').setDescription('ربط حسابات السوشل ميديا').setDefaultMemberPermissions(ADMIN)
   .addSubcommand(s => s.setName('add').setDescription('ربط حساب')
     .addStringOption(o => o.setName('platform').setDescription('المنصة').setRequired(true).addChoices(...Object.entries(NAMES).map(([v, n]) => ({ name: n, value: v }))))
-    .addStringOption(o => o.setName('username').setDescription('اليوزر (للـ RSS حط رابط الفيد)').setRequired(true))
+    .addStringOption(o => o.setName('username').setDescription('اليوزر أو رابط الحساب (للـ RSS رابط الفيد)').setRequired(true))
     .addChannelOption(o => o.setName('channel').setDescription('روم الإشعارات').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
     .addStringOption(o => o.setName('mode').setDescription('وش يرسل؟').setRequired(true).addChoices({ name: 'الكل (بث + مقاطع)', value: 'all' }, { name: 'البث فقط', value: 'live' }, { name: 'المقاطع/المنشورات فقط', value: 'posts' }))
     .addStringOption(o => o.setName('mention').setDescription('المنشن').addChoices({ name: 'بدون', value: 'none' }, { name: '@everyone', value: 'everyone' }, { name: '@here', value: 'here' }, { name: 'رتبة (حدد الرتبة تحت)', value: 'role' }))
     .addRoleOption(o => o.setName('role').setDescription('الرتبة لو اخترت منشن رتبة'))
     .addStringOption(o => o.setName('message').setDescription('رسالة مخصصة: {mention} {user} {title} {url} {platform}')))
   .addSubcommand(s => s.setName('list').setDescription('عرض الحسابات المربوطة'))
+  .addSubcommand(s => s.setName('test').setDescription('إرسال إشعار تجريبي للتأكد من الربط').addStringOption(o => o.setName('id').setDescription('الآيدي من /social list').setRequired(true)))
   .addSubcommand(s => s.setName('remove').setDescription('حذف حساب').addStringOption(o => o.setName('id').setDescription('الآيدي من /social list').setRequired(true)));
 
 const applyCmd = new SlashCommandBuilder().setName('apply').setDescription('نظام التقديمات').setDefaultMemberPermissions(ADMIN)
@@ -120,13 +126,14 @@ const restoreCmd = new SlashCommandBuilder().setName('restore').setDescription('
   .addAttachmentOption(o => o.setName('file').setDescription('ملف النسخة (zip). لو تركته فاضي يستخدم آخر نسخة محفوظة محلياً'));
 
 async function register(client) {
-  const body = [setup, social, applyCmd, runCmd, statusCmd, hostCmd, tempban, stickyCmd, mapCmd, backupCmd, restoreCmd].map(c => c.toJSON());
+  const body = [setup, social, applyCmd, runCmd, statusCmd, hostCmd, tempban, stickyCmd, mapCmd, backupCmd, restoreCmd, ...extra.builders].map(c => c.toJSON());
   if (process.env.GUILD_ID) await client.guilds.cache.get(process.env.GUILD_ID)?.commands.set(body);
   else await client.application.commands.set(body);
   console.log('[commands] registered');
 }
 
 async function run(i) {
+  if (await extra.run(i)) return;
   const g = db.guild(i.guildId);
   if (i.commandName === 'apply') return apply.command(i);
   if (i.commandName === 'تشغيل') return host.panel(i);
@@ -155,18 +162,27 @@ async function run(i) {
   if (i.commandName === 'social') {
     const sub = i.options.getSubcommand();
     if (sub === 'add') {
+      await i.deferReply({ flags: EPH });
       const mention = i.options.getString('mention') || 'none', role = i.options.getRole('role');
-      if (mention === 'role' && !role) return say(i, 'حدد الرتبة في خيار role.', false);
-      const item = {
-        id: Math.random().toString(36).slice(2, 8), platform: i.options.getString('platform'), username: i.options.getString('username'),
-        channelId: i.options.getChannel('channel').id, mode: i.options.getString('mode'),
-        mention: { type: mention, id: role?.id }, message: i.options.getString('message') || null,
-      };
-      g.social.push(item); db.save();
-      return say(i, `تم ربط **${NAMES[item.platform]}** \`${item.username}\` (آيدي: \`${item.id}\`). أول فحص بعد دقيقة تقريباً.`);
+      try {
+        const { sub: item, found } = await socialSys.addSub(i.client, i.guildId, {
+          platform: i.options.getString('platform'), username: i.options.getString('username'),
+          channelId: i.options.getChannel('channel').id, mode: i.options.getString('mode'),
+          mention: { type: mention, id: role?.id }, message: i.options.getString('message'),
+        });
+        const now = found.live ? `${E('live')} مباشر الحين: ${found.live}` : found.latest ? `آخر منشور: ${found.latest}` : 'ما لقيت بث ولا منشورات حالياً (لو المفروض فيه، تأكد من اليوزر أو استخدم RSSHUB).';
+        return i.editReply(`${E('check')} تم ربط **${NAMES[item.platform]}** \`${item.username}\` (آيدي: \`${item.id}\`)\n${now}\nجرّب الإشعار بـ \`/social test id:${item.id}\``);
+      } catch (e) { return i.editReply(`${E('cross')} فشل الربط: ${e.message}`); }
+    }
+    if (sub === 'test') {
+      const item = g.social.find(s => s.id === i.options.getString('id'));
+      if (!item) return say(i, 'ما لقيت هذا الآيدي.', false);
+      await i.deferReply({ flags: EPH });
+      try { const k = await socialSys.sendTest(i.client, i.guildId, item); return i.editReply(`${E('check')} تم إرسال إشعار تجريبي (${k === 'live' ? 'بث' : 'منشور'}) في <#${item.channelId}>.`); }
+      catch (e) { return i.editReply(`${E('cross')} ${e.message}`); }
     }
     if (sub === 'list') {
-      const t = g.social.map(s => `\`${s.id}\` ${E('p_' + s.platform)} **${NAMES[s.platform]}** ${s.username} → <#${s.channelId}> • ${s.mode}${s.err ? ` • ⚠ ${s.err}` : ''}`).join('\n') || 'ما فيه حسابات مربوطة.';
+      const t = g.social.map(s => `\`${s.id}\` ${E('p_' + s.platform)} **${NAMES[s.platform]}** ${s.username} → <#${s.channelId}> • ${s.mode}${s.err ? ` • ⚠ ${s.err}` : s.lastCheck ? ` • ✓ <t:${Math.floor(s.lastCheck / 1000)}:R>` : ' • لم يُفحص بعد'}`).join('\n') || 'ما فيه حسابات مربوطة.';
       return i.reply(ui.msg(ui.box({ title: 'Social accounts', body: t, footer: BRAND }), { eph: true }));
     }
     if (sub === 'remove') {
@@ -196,7 +212,7 @@ async function run(i) {
         name: 'Voice Logs', type: ChannelType.GuildCategory,
         permissionOverwrites: [{ id: i.guild.id, deny: [PermissionsBitField.Flags.ViewChannel] }],
       });
-      for (const [k, n] of [['join', 'join-logs'], ['leave', 'disconnect-logs'], ['move', 'move-logs'], ['mute', 'mute-logs'], ['deafen', 'deafen-logs']]) {
+      for (const [k, n] of [['join', 'join-logs'], ['leave', 'disconnect-logs'], ['move', 'move-logs'], ['mute', 'mute-logs'], ['deafen', 'deafen-logs'], ['room', 'log-create'], ['trust', 'log-trust'], ['mod', 'log-mod'], ['jail', 'log-jail'], ['violation', 'log-violation'], ['msgdelete', 'log-msg-delete'], ['msgedit', 'log-msg-edit'], ['msgimage', 'log-images']]) {
         g.logs[k] = (await i.guild.channels.create({ name: n, type: ChannelType.GuildText, parent: cat.id })).id;
       }
       db.save(); return i.editReply(`${E('check')} تم إنشاء قنوات اللوقات.`);
@@ -206,7 +222,7 @@ async function run(i) {
       if (!url) return say(i, 'حط رابط أو ارفع صورة.', false);
       g.settings.panelImage = url; db.save(); return say(i, 'تم حفظ الصورة. أعد نشر اللوحة بـ `/setup voice` عشان تظهر.');
     }
-    if (sub === 'musicbot') { g.settings.musicBot = i.options.getUser('bot').id; db.save(); return say(i, 'تم.'); }
+    if (sub === 'musicbot') { const id = i.options.getUser('bot').id; g.settings.musicBot = id; g.settings.musicBots = [...new Set([...(g.settings.musicBots || []), id])]; db.save(); return say(i, 'تمت إضافة بوت الموسيقى للمجموعة.'); }
     if (sub === 'report') { g.settings.reportChannel = i.options.getChannel('channel').id; g.settings.reportRole = i.options.getRole('role')?.id || null; db.save(); return say(i, 'تم.'); }
   }
 }

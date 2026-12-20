@@ -304,6 +304,15 @@ async function autocomplete(i) {
   return i.respond(folders().filter(n => n.includes(q)).slice(0, 25).map(n => ({ name: n, value: n })));
 }
 
+function list() {
+  return folders().map(n => ({ name: n, tag: state[n]?.tag || null, entry: state[n]?.entry || null, running: isRunning(n), startedAt: procs.get(n)?.startedAt || null, presence: state[n]?.presence || null }));
+}
+const logsOf = n => (procs.get(n)?.log || []).slice(-100);
+async function restartSaved(name) {
+  const s = state[name]; if (!s?.token) throw new Error('شغّله أول مرة من /تشغيل');
+  await start(name, s.entry, s.token, { install: false });
+}
+
 async function stopAll() { for (const n of [...procs.keys()]) await stop(n); }
 function reload() {
   let s = {}; try { s = JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch {}
@@ -311,4 +320,4 @@ function reload() {
   Object.assign(state, s);
 }
 
-module.exports = { stopAll, reload, panel, handle, command, autocomplete, autostart, running, setPresence, getTeem, setTeem };
+module.exports = { list, logsOf, restartSaved, stop, stopAll, reload, panel, handle, command, autocomplete, autostart, running, setPresence, getTeem, setTeem };

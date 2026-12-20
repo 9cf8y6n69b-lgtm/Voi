@@ -106,4 +106,4 @@ async function handle(i) {
   if (live) await refresh(i.guild);
 }
 
-module.exports = { command, handle };
+module.exports = { command, handle, refresh };
