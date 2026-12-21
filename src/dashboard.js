@@ -12,6 +12,14 @@ const bans = require('./bans');
 const servermap = require('./servermap');
 const status = require('./status');
 const shop = require('./shop');
+const jail = require('./jail');
+const eco = require('./eco');
+const modact = require('./modactions');
+const voiceSys = require('./voice');
+const top = require('./top');
+const archive = require('./archive');
+const rolecmd = require('./rolecmd');
+const autoreply = require('./autoreply');
 
 const PAGE = path.join(__dirname, '..', 'dashboard', 'index.html');
 const sessions = new Map();
@@ -44,9 +52,17 @@ function readBody(req) {
 function start(client, port) {
   const guildOf = id => { const g = client.guilds.cache.get(id); if (!g) throw new Error('السيرفر غير موجود'); return g; };
   const chName = (guild, id) => guild.channels.cache.get(id)?.name || id;
+  const names = new Map();
+  async function nameOf(g, uid) {
+    const k = g.id + uid; if (names.has(k)) return names.get(k);
+    let n = uid;
+    try { n = (await g.members.fetch(uid)).displayName; } catch { try { n = (await client.users.fetch(uid)).username; } catch { /* مجهول */ } }
+    names.set(k, n); return n;
+  }
 
   async function api(req, res, url, p) {
     const PASS = process.env.DASHBOARD_PASSWORD;
+    if (p === '/api/status') return json(res, 200, { enabled: !!PASS });
     if (!PASS) return fail(res, 503, 'الداشبورد غير مفعّل: حط DASHBOARD_PASSWORD في ملف leo');
 
     if (req.method === 'POST' && p === '/api/login') {
@@ -82,15 +98,18 @@ function start(client, port) {
       return json(res, 200, {
         tag: client.user?.tag, ping: client.ws.ping, uptime: Math.floor(process.uptime()),
         guilds: client.guilds.cache.size, members: client.guilds.cache.reduce((s, g) => s + g.memberCount, 0),
-        hosted: host.list(), social: subs.length, socialErrors: subs.filter(s => s.err).length,
+        hosted: host.list(), jailed: all.reduce((s, g) => s + Object.keys(g.jail?.prisoners || {}).length, 0), ecoUsers: Object.keys(eco.G(client.guilds.cache.first()?.id || '0').users).length, social: subs.length, socialErrors: subs.filter(s => s.err).length,
         backups: backup.list().slice(0, 1),
       });
     }
 
     if (p === '/api/guild') {
-      const g = guildOf(q.id);
+      const g = guildOf(q.id), list = types => g.channels.cache.filter(c => types.includes(c.type)).map(c => ({ id: c.id, name: c.name }));
       return json(res, 200, {
-        channels: g.channels.cache.filter(c => [ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(c.type)).map(c => ({ id: c.id, name: c.name })),
+        channels: list([ChannelType.GuildText, ChannelType.GuildAnnouncement]),
+        voices: list([ChannelType.GuildVoice, ChannelType.GuildStageVoice]),
+        categories: list([ChannelType.GuildCategory]),
+        logChannels: list([ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildForum]),
         roles: g.roles.cache.filter(r => !r.managed && r.id !== g.id).map(r => ({ id: r.id, name: r.name })),
         platforms: Object.entries(social.NAMES).map(([id, name]) => ({ id, name })),
       });
@@ -165,6 +184,133 @@ function start(client, port) {
       delete d.map.entries[body.id]; db.save(); await servermap.refresh(g);
       return json(res, 200, { ok: true });
     }
+    /* الضبط (بديل الأوامر) */
+    const LOGKEYS = ['join', 'leave', 'move', 'mute', 'deafen', 'room', 'trust', 'mod', 'jail', 'violation', 'msgdelete', 'msgedit', 'msgimage'];
+    if (p === '/api/config' && req.method === 'GET') {
+      const g = guildOf(q.guild), d = db.guild(g.id), es = eco.G(g.id), ec = es.cfg, jj = d.jail || {}, md = modact.M(g.id), ar = d.archive || {};
+      const music = await Promise.all((d.settings.musicBots || []).map(async id => ({ id, name: await nameOf(g, id) })));
+      return json(res, 200, {
+        voice: { creator: d.voice.creator || '', category: d.voice.category || '' },
+        logs: Object.fromEntries(LOGKEYS.map(k => [k, d.logs[k] || ''])),
+        report: { channel: d.settings.reportChannel || '', role: d.settings.reportRole || '' },
+        prefix: { value: d.settings.prefix ?? '-', mode: d.settings.prefixMode || 'prefix' },
+        eco: { streakChannel: ec.streakChannel || '', restoreBase: ec.restoreBase, restorePer: ec.restorePer, chatPts: ec.chatPts, chatCooldown: ec.chatCooldown, chatCap: ec.chatCap, voicePts: ec.voicePts, voiceCap: ec.voiceCap },
+        jail: { configured: !!(jj.roleId && jj.voiceId && jj.textId), quran: jj.quran || '', durations: (jj.durations || ['30m', '2h', '6h', '1d']).join(','), immune: jj.immune || [], keep: jj.keep || [] },
+        mod: { warnRoles: md.warnRoles || [] }, music, shopLog: es.shop.logChannel || '',
+        archive: { channel: ar.channel || '', mode: ar.mode || 'message', roles: ar.roles || [] },
+        rolecmds: Object.values(d.rolecmd?.cmds || {}),
+      });
+    }
+    if (p === '/api/config' && req.method === 'POST') {
+      const g = guildOf(body.guild), d = db.guild(g.id);
+      const chan = id => { if (!id) return null; if (!g.channels.cache.has(id)) throw new Error('الروم غير موجود'); return id; };
+      const rl = id => { if (!id) return null; if (!g.roles.cache.has(id)) throw new Error('الرتبة غير موجودة'); return id; };
+      const jj = (d.jail ||= {}); jj.immune ||= []; jj.keep ||= [];
+      switch (body.section) {
+        case 'voice':
+          d.voice.creator = chan(body.creator); d.voice.category = chan(body.category); db.save();
+          if (body.panel) await g.channels.cache.get(chan(body.panel)).send(voiceSys.panelPayload(g));
+          break;
+        case 'logs': {
+          if (!LOGKEYS.includes(body.key)) throw new Error('نوع لوق غير صحيح');
+          const c = chan(body.channel); if (c) d.logs[body.key] = c; else delete d.logs[body.key];
+          delete d.logs.threads[body.key]; db.save(); break;
+        }
+        case 'report': d.settings.reportChannel = chan(body.channel); d.settings.reportRole = rl(body.role); db.save(); break;
+        case 'prefix': {
+          if (!['prefix', 'none', 'both'].includes(body.mode)) throw new Error('وضع غير صحيح');
+          d.settings.prefix = String(body.value ?? '').trim().slice(0, 5); d.settings.prefixMode = body.mode; db.save(); break;
+        }
+        case 'eco': {
+          const c = eco.G(g.id).cfg;
+          for (const k of ['restoreBase', 'restorePer', 'chatPts', 'chatCooldown', 'chatCap', 'voicePts', 'voiceCap']) {
+            if (body[k] === undefined || body[k] === '') continue;
+            const n = parseInt(body[k]); if (!(n >= 0)) throw new Error('رقم غير صحيح: ' + k); c[k] = n;
+          }
+          if (body.streakChannel !== undefined) c.streakChannel = chan(body.streakChannel);
+          eco.touch(); break;
+        }
+        case 'top': await top.publish(client, g, g.channels.cache.get(chan(body.channel))); break;
+        case 'jail-setup': await jail.setup(g); break;
+        case 'jail': {
+          if (body.quran) jj.quran = String(body.quran).trim();
+          if (body.durations) {
+            const list = String(body.durations).split(/[,\s]+/).filter(Boolean);
+            if (!list.length || list.some(x => !bans.parse(x) || Number.isNaN(bans.parse(x)))) throw new Error('صيغة المدد غير صحيحة (مثال: 30m,2h,6h,1d)');
+            jj.durations = list;
+          }
+          for (const k of ['immune', 'keep']) {
+            if (body[k + 'Add']) { const r = rl(body[k + 'Add']); if (!jj[k].includes(r)) jj[k].push(r); }
+            if (body[k + 'Remove']) jj[k] = jj[k].filter(x => x !== body[k + 'Remove']);
+          }
+          db.save(); break;
+        }
+        case 'mod': modact.M(g.id).warnRoles = [body.l1, body.l2, body.l3].map(rl).filter(Boolean); db.save(); break;
+        case 'music': {
+          if (!/^\d{15,22}$/.test(body.id || '')) throw new Error('آيدي غير صحيح');
+          const st = d.settings; st.musicBots ||= [];
+          st.musicBots = body.action === 'remove' ? st.musicBots.filter(x => x !== body.id) : [...new Set([...st.musicBots, body.id])]; db.save(); break;
+        }
+        case 'shoplog': eco.G(g.id).shop.logChannel = chan(body.channel); eco.touch(); break;
+        case 'archive': {
+          const a = archive.AR(g.id);
+          if (body.channel !== undefined) a.channel = chan(body.channel);
+          if (body.mode) { if (!['message', 'file', 'both'].includes(body.mode)) throw new Error('شكل غير صحيح'); a.mode = body.mode; }
+          if (body.roleAdd) a.roles = [...new Set([...a.roles, rl(body.roleAdd)])];
+          if (body.roleRemove) a.roles = a.roles.filter(x => x !== body.roleRemove);
+          db.save(); break;
+        }
+        case 'rolecmd-add': rolecmd.add(g.id, { word: body.word, roleId: rl(body.role), reply: body.reply, removeWord: body.removeWord, allowed: [rl(body.allowed)].filter(Boolean) }); break;
+        case 'rolecmd-remove': rolecmd.remove(g.id, body.id); break;
+        default: throw new Error('قسم غير معروف');
+      }
+      return json(res, 200, { ok: true });
+    }
+    if (p === '/api/autoreply') {
+      const g = guildOf(req.method === 'GET' ? q.guild : body.guild);
+      if (req.method === 'POST') {
+        if (body.action === 'remove') { autoreply.remove(g.id, body.id); return json(res, 200, { ok: true }); }
+        const r = body.rule || {};
+        const saved = autoreply.upsert(g.id, { ...r, channels: (r.channels || []).filter(c => g.channels.cache.has(c)), roleId: r.roleId && g.roles.cache.has(r.roleId) ? r.roleId : null });
+        return json(res, 200, { id: saved.id });
+      }
+      return json(res, 200, { rules: Object.values(autoreply.A(g.id).rules) });
+    }
+
+    /* السجن */
+    if (p === '/api/jail') {
+      const g = guildOf(q.guild), j = db.guild(g.id).jail || {};
+      const list = await Promise.all(Object.entries(j.prisoners || {}).map(async ([id, pr]) => ({ id, name: await nameOf(g, id), remaining: pr.remaining, total: pr.total, running: !!pr.running, reason: pr.reason })));
+      const off = await Promise.all(Object.entries(j.offenses || {}).sort((a, b) => b[1] - a[1]).slice(0, 8).map(async ([id, n]) => ({ id, name: await nameOf(g, id), n })));
+      return json(res, 200, { configured: !!(j.roleId && j.voiceId && j.textId), prisoners: list, offenders: off });
+    }
+    if (p === '/api/jail/release') { await jail.release(guildOf(body.guild), body.id, { by: client.user.id, reason: 'من الداشبورد' }); return json(res, 200, { ok: true }); }
+
+    /* النقاط */
+    if (p === '/api/eco') {
+      const g = guildOf(q.guild), cat = ['points', 'voice', 'chat', 'streak'].includes(q.cat) ? q.cat : 'points', s = eco.G(g.id);
+      const rows = await Promise.all(eco.top(g.id, cat, 10).map(async r => ({ id: r.uid, name: await nameOf(g, r.uid), value: r.v })));
+      return json(res, 200, { cat, rows, users: Object.keys(s.users).length, streakChannel: s.cfg.streakChannel ? chName(g, s.cfg.streakChannel) : null });
+    }
+    if (p === '/api/eco/give') {
+      guildOf(body.guild); const n = parseInt(body.amount);
+      if (!n) throw new Error('رقم غير صحيح');
+      if (!/^\d{15,22}$/.test(body.id || '')) throw new Error('آيدي العضو غير صحيح');
+      if (n > 0) eco.addPoints(body.guild, body.id, n); else { const u = eco.U(body.guild, body.id); u.points = Math.max(0, u.points + n); eco.touch(); }
+      return json(res, 200, { points: eco.U(body.guild, body.id).points });
+    }
+
+    /* المتجر والمهام */
+    if (p === '/api/shop') {
+      const s = eco.G(guildOf(q.guild).id);
+      return json(res, 200, {
+        items: Object.values(s.shop.items).map(i => ({ id: i.id, name: i.name, price: i.price, type: i.type, sold: i.sold, stock: i.stock })),
+        tasks: Object.values(s.tasks).map(t => ({ id: t.id, name: t.name, reward: t.reward, claims: Object.keys(t.claims || {}).length })),
+      });
+    }
+    if (p === '/api/shop/remove') { delete eco.G(guildOf(body.guild).id).shop.items[body.id]; eco.touch(); return json(res, 200, { ok: true }); }
+    if (p === '/api/task/remove') { delete eco.G(guildOf(body.guild).id).tasks[body.id]; eco.touch(); return json(res, 200, { ok: true }); }
+
     return fail(res, 404, 'غير موجود');
   }
 

@@ -29,6 +29,12 @@ function fit(x, text, maxW) {
   while (t.length > 1 && x.measureText(t + '…').width > maxW) t = t.slice(0, -1);
   return t + '…';
 }
+// يشيل الرموز اللي الخط ما يدعمها (الزخرفة/الايموجي) عشان ما تطلع مربعات، ويحوّل الحروف المزخرفة لعادية
+const OK = /[^\u0020-\u007E\u00A0-\u00FF\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF\u2010-\u2027\u2030-\u205E]/g;
+function clean(s, fallback = 'User') {
+  const t = String(s ?? '').normalize('NFKC').replace(OK, '').replace(/\s+/g, ' ').trim();
+  return t || fallback;
+}
 function fmt(ms) {
   const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
   const p = n => String(n).padStart(2, '0');
@@ -58,12 +64,12 @@ async function roomCard({ name, createdAt, status, statusIcon = 'leave', members
 
   x.drawImage(await icon('speaker', '#23a55a'), 36, 34, 40, 40);
   x.textAlign = 'left'; x.fillStyle = '#ffffff'; x.font = `bold 34px ${FONT}`;
-  x.fillText(fit(x, name || 'Room', W - 36 - tw - 100 - 20), 92, 54);
+  x.fillText(fit(x, clean(name, 'Room'), W - 36 - tw - 100 - 20), 92, 54);
 
   if (status) {
     x.drawImage(await icon(statusIcon, '#80848e'), 92, 88, 30, 30);
     x.fillStyle = '#80848e'; x.font = `27px ${FONT}`;
-    x.fillText(fit(x, status, W - 170), 132, 103);
+    x.fillText(fit(x, clean(status, ''), W - 170), 132, 103);
   }
 
   let y = 140;
@@ -71,7 +77,7 @@ async function roomCard({ name, createdAt, status, statusIcon = 'leave', members
   for (const m of shown) {
     circleImg(x, await avatarOf(m.avatar), 70, y + 26, 22);
     x.fillStyle = m.highlight ? '#ffffff' : '#b5bac1'; x.font = `30px ${FONT}`;
-    const nm = fit(x, m.name, W - 108 - 120);
+    const nm = fit(x, clean(m.name), W - 108 - 120);
     x.textAlign = 'left'; x.fillText(nm, 108, y + 27);
     let ix = 108 + x.measureText(nm).width + 14;
     if (m.muted) { x.drawImage(mutedI, ix, y + 11, 32, 32); ix += 40; }
@@ -86,15 +92,15 @@ async function roomCard({ name, createdAt, status, statusIcon = 'leave', members
 /* ---------- كرت التوب (متحرك GIF أو PNG) ---------- */
 // rows: [{name, avatar, value}]
 async function topCard({ title, subtitle, rows }, { animated = false } = {}) {
-  const W = 640, H = 810;
+  const W = 640, H = 870;
   const base = createCanvas(W, H), x = base.getContext('2d');
   x.fillStyle = '#17181a'; x.fillRect(0, 0, W, H);
   x.textBaseline = 'middle'; x.textAlign = 'center';
   x.fillStyle = '#ffffff'; x.font = `bold 40px ${FONT}`; x.fillText(title, W / 2, 50);
-  x.fillStyle = '#80848e'; x.font = `20px ${FONT}`; x.fillText(subtitle, W / 2, 88);
+  x.fillStyle = '#80848e'; x.font = `20px ${FONT}`; x.fillText(clean(subtitle, ''), W / 2, 88);
 
   const imgs = await Promise.all(rows.map(r => avatarOf(r.avatar)));
-  const baseY = 350;
+  const baseY = 410;
   const pos = [{ i: 1, x: 125, r: 40, h: 110 }, { i: 0, x: 320, r: 52, h: 150 }, { i: 2, x: 515, r: 40, h: 90 }];
   for (const p of pos) {
     const r = rows[p.i]; if (!r) continue;
@@ -105,7 +111,7 @@ async function topCard({ title, subtitle, rows }, { animated = false } = {}) {
     x.strokeStyle = p.i === 0 ? '#d1d5db' : '#6b7280'; x.lineWidth = 3; x.beginPath(); x.arc(p.x, cy, p.r, 0, Math.PI * 2); x.stroke();
     x.fillStyle = '#4e5058'; x.beginPath(); x.arc(p.x + p.r * 0.75, cy - p.r * 0.75, 15, 0, Math.PI * 2); x.fill();
     x.fillStyle = '#fff'; x.font = `bold 18px ${FONT}`; x.fillText(String(p.i + 1), p.x + p.r * 0.75, cy - p.r * 0.75);
-    x.fillStyle = '#ffffff'; x.font = `bold 22px ${FONT}`; x.fillText(fit(x, r.name, 160), p.x, top + 28);
+    x.fillStyle = '#ffffff'; x.font = `bold 22px ${FONT}`; x.fillText(fit(x, clean(r.name), 160), p.x, top + 28);
     x.fillStyle = '#b5bac1'; x.font = `20px ${FONT}`; x.fillText(fit(x, r.value, 160), p.x, top + 58);
   }
 
@@ -116,7 +122,7 @@ async function topCard({ title, subtitle, rows }, { animated = false } = {}) {
     if (r) {
       x.textAlign = 'center'; x.fillStyle = '#80848e'; x.font = `bold 20px ${FONT}`; x.fillText(String(k + 1), 50, y + 25);
       circleImg(x, imgs[k], 96, y + 25, 18);
-      x.textAlign = 'left'; x.fillStyle = '#dbdee1'; x.font = `22px ${FONT}`; x.fillText(fit(x, r.name, 330), 126, y + 25);
+      x.textAlign = 'left'; x.fillStyle = '#dbdee1'; x.font = `22px ${FONT}`; x.fillText(fit(x, clean(r.name), 330), 126, y + 25);
       x.textAlign = 'right'; x.fillStyle = '#b5bac1'; x.font = `20px ${FONT}`; x.fillText(r.value, 604, y + 25);
     }
     y += 56;
@@ -146,4 +152,4 @@ async function topCard({ title, subtitle, rows }, { animated = false } = {}) {
   return { buffer: base.toBuffer('image/png'), ext: 'png' };
 }
 
-module.exports = { roomCard, topCard, fmt };
+module.exports = { roomCard, topCard, fmt, clean };

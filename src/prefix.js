@@ -8,12 +8,13 @@ const mod = require('./modactions');
 const bans = require('./bans');
 const jail = require('./jail');
 const eco = require('./eco');
+const help = require('./help');
 
 const CMDS = {
   ban: ['ban', 'باند'], unban: ['unban', 'فك_باند'], kick: ['kick', 'طرد'],
   timeout: ['timeout', 'mute', 'تايم', 'ميوت'], untimeout: ['untimeout', 'unmute', 'فك_تايم'],
   warn: ['warn', 'تحذير'], warns: ['warns', 'تحذيرات'], jail: ['jail', 'سجن'], release: ['release', 'افراج', 'إفراج'],
-  points: ['points', 'نقاط', 'رصيد'], streak: ['streak', 'ستريك'],
+  points: ['points', 'نقاط', 'رصيد'], streak: ['streak', 'ستريك'], help: ['help', 'اوامر', 'الاوامر', 'مساعدة'],
 };
 const LOOKUP = Object.fromEntries(Object.entries(CMDS).flatMap(([k, arr]) => arr.map(a => [a, k])));
 const NEED = { ban: P.BanMembers, unban: P.BanMembers, kick: P.KickMembers, timeout: P.ModerateMembers, untimeout: P.ModerateMembers, warn: P.ModerateMembers, warns: P.ModerateMembers, jail: P.ModerateMembers, release: P.ModerateMembers };
@@ -28,7 +29,7 @@ async function onMessage(client, m) {
   else if (s.prefixMode === 'prefix') return;
   const parts = text.split(/\s+/); const cmd = LOOKUP[(parts[0] || '').toLowerCase()];
   if (!cmd) return;
-  if ((cmd === 'points' || cmd === 'streak') && !viaPrefix) return;          // العامة تحتاج بريفكس عشان ما تزعج الشات
+  if ((cmd === 'points' || cmd === 'streak' || cmd === 'help') && !viaPrefix) return;          // العامة تحتاج بريفكس عشان ما تزعج الشات
   if (NEED[cmd] && !m.member.permissions.has(NEED[cmd])) return;               // بدون صلاحية: تجاهل صامت
 
   const reply = (t, good = true) => m.channel.send({
@@ -37,6 +38,7 @@ async function onMessage(client, m) {
   const uid = idOf(parts[1]);
   const rest = a => parts.slice(a).join(' ') || undefined;
   try {
+    if (cmd === 'help') return m.channel.send({ ...help.payload(null), reply: { messageReference: m.id, failIfNotExists: false }, allowedMentions: { repliedUser: false } }).catch(() => {});
     if (cmd === 'points') { const id = uid || m.author.id; return reply(`${E('coin')} رصيد <@${id}>: **${eco.U(m.guildId, id).points}** نقطة • ستريك **${eco.U(m.guildId, id).streak}**`); }
     if (cmd === 'streak') { const u = eco.U(m.guildId, m.author.id); return reply(`${E('flame')} ستريكك **${u.streak}** يوم (أطول: ${u.best})`); }
     if (!uid) return reply(`اكتب العضو: \`${viaPrefix ? s.prefix : ''}${parts[0]} @عضو\``, false);

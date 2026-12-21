@@ -280,4 +280,4 @@ async function command(i) {
   }
 }
 
-module.exports = { start, onVoice, onChannelCreate, command, violation, jail, release };
+module.exports = { start, onVoice, onChannelCreate, command, violation, jail, release, setup };

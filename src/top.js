@@ -29,7 +29,7 @@ async function render(client, guild, cat, animated) {
     const w = await who(client, guild, r.uid);
     return { name: w.name, avatar: w.avatar, value: CATS[cat].fmt(r.v) };
   }));
-  return cards.topCard({ title: CATS[cat].title, subtitle: `${CATS[cat].ar} • ${guild.name}`, rows }, { animated });
+  return cards.topCard({ title: CATS[cat].title, subtitle: CATS[cat].ar, rows }, { animated });
 }
 
 function payload(img, withFooter = true) {

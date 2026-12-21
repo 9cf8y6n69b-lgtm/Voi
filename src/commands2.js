@@ -9,6 +9,10 @@ const top = require('./top');
 const shop = require('./shop');
 const mod = require('./modactions');
 const prefix = require('./prefix');
+const autoreply = require('./autoreply');
+const archive = require('./archive');
+const rolecmd = require('./rolecmd');
+const help = require('./help');
 
 const TXT = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
 const ch = (o, name = 'channel', desc = 'الروم', types = TXT) => o.setName(name).setDescription(desc).addChannelTypes(...types).setRequired(true);
@@ -20,6 +24,14 @@ const price = o => o.setName('price').setDescription('السعر بالنقاط'
 const desc = o => o.setName('desc').setDescription('وصف');
 const stock = o => o.setName('stock').setDescription('المخزون (فاضي = غير محدود)').setMinValue(1);
 const limit = o => o.setName('limit').setDescription('الحد لكل عضو').setMinValue(1);
+
+const arOpts = s => s
+  .addStringOption(o => o.setName('match').setDescription('طريقة المطابقة').addChoices({ name: 'موجودة بجملة', value: 'contains' }, { name: 'نفس الكلمة فقط', value: 'exact' }))
+  .addRoleOption(o => o.setName('role').setDescription('رتبة مطلوبة (فاضي = الجميع)'))
+  .addChannelOption(o => o.setName('channel').setDescription('روم (فاضي = كل الرومات)').addChannelTypes(...TXT))
+  .addChannelOption(o => o.setName('channel2').setDescription('روم ثاني').addChannelTypes(...TXT))
+  .addChannelOption(o => o.setName('channel3').setDescription('روم ثالث').addChannelTypes(...TXT))
+  .addIntegerOption(o => o.setName('cooldown').setDescription('ثواني انتظار بين الردود لنفس العضو (الافتراضي 30)').setMinValue(0).setMaxValue(3600));
 
 const builders = [
   new S().setName('jail').setDescription('نظام السجن').setDefaultMemberPermissions(P.ModerateMembers)
@@ -98,6 +110,30 @@ const builders = [
     .addSubcommand(s => s.setName('add').setDescription('إضافة بوت موسيقى').addUserOption(o => o.setName('bot').setDescription('البوت').setRequired(true)))
     .addSubcommand(s => s.setName('remove').setDescription('حذف بوت موسيقى').addUserOption(o => o.setName('bot').setDescription('البوت').setRequired(true)))
     .addSubcommand(s => s.setName('list').setDescription('بوتات الموسيقى')),
+
+  new S().setName('help').setDescription('عرض كل الأوامر'),
+  new S().setName('الاوامر').setDescription('عرض كل الأوامر'),
+
+  new S().setName('autoreply').setDescription('الردود التلقائية').setDefaultMemberPermissions(P.ManageGuild)
+    .addSubcommand(s => arOpts(s.setName('add').setDescription('رد تلقائي جديد (كلمة ← رد)')))
+    .addSubcommand(s => arOpts(s.setName('edit').setDescription('تعديل رد').addStringOption(o => o.setName('id').setDescription('الآيدي من /autoreply list').setRequired(true))))
+    .addSubcommand(s => s.setName('list').setDescription('عرض الردود'))
+    .addSubcommand(s => s.setName('remove').setDescription('حذف رد').addStringOption(o => o.setName('id').setDescription('الآيدي').setRequired(true)))
+    .addSubcommand(s => ['channel', 'channel2', 'channel3', 'channel4', 'channel5'].reduce((b, n) => b.addChannelOption(o => o.setName(n).setDescription('روم').addChannelTypes(...TXT)), s.setName('channels').setDescription('تحديد رومات رد (فاضي = كل الرومات)').addStringOption(o => o.setName('id').setDescription('الآيدي').setRequired(true))).addBooleanOption(o => o.setName('all').setDescription('كل الرومات'))),
+
+  new S().setName('archive').setDescription('الأرشيف').setDefaultMemberPermissions(P.ManageGuild)
+    .addSubcommand(s => s.setName('channel').setDescription('روم الأرشيف').addChannelOption(o => ch(o)))
+    .addSubcommand(s => s.setName('mode').setDescription('شكل الأرشيف').addStringOption(o => o.setName('mode').setDescription('الشكل').setRequired(true).addChoices({ name: 'رسالة', value: 'message' }, { name: 'ملف', value: 'file' }, { name: 'رسالة + ملف', value: 'both' })))
+    .addSubcommand(s => s.setName('role').setDescription('رتبة مسموح لها بالأرشفة').addRoleOption(o => o.setName('role').setDescription('الرتبة').setRequired(true)).addBooleanOption(o => o.setName('remove').setDescription('حذفها من القائمة')))
+    .addSubcommand(s => s.setName('save').setDescription('أرشفة رسالة بالآيدي').addStringOption(o => o.setName('message_id').setDescription('آيدي الرسالة').setRequired(true)).addChannelOption(o => o.setName('channel').setDescription('روم الرسالة (الافتراضي هذا الروم)').addChannelTypes(...TXT)))
+    .addSubcommand(s => s.setName('show').setDescription('عرض الإعدادات')),
+
+  new S().setName('rolecmd').setDescription('أوامر رتب مخصصة (مثل: صور @عضو)').setDefaultMemberPermissions(P.ManageGuild)
+    .addSubcommand(s => s.setName('add').setDescription('إضافة أمر رتبة').addStringOption(o => o.setName('word').setDescription('الكلمة مثل: صور').setRequired(true)).addRoleOption(o => o.setName('role').setDescription('الرتبة اللي تنعطى').setRequired(true))
+      .addStringOption(o => o.setName('reply').setDescription('رد بعد الإعطاء: {target} {role} {user}')).addStringOption(o => o.setName('remove_word').setDescription('كلمة سحب الرتبة (اختياري)'))
+      .addRoleOption(o => o.setName('allowed_role').setDescription('رتبة تقدر تستخدم الأمر (غير إدارة الرتب)')))
+    .addSubcommand(s => s.setName('list').setDescription('عرض الأوامر'))
+    .addSubcommand(s => s.setName('remove').setDescription('حذف أمر').addStringOption(o => o.setName('id').setDescription('الآيدي').setRequired(true))),
 ];
 
 const MOD = new Set(['ban', 'unban', 'kick', 'timeout', 'untimeout', 'warn', 'warns', 'mod']);
@@ -118,6 +154,10 @@ async function run(i) {
   if (n === 'shop' || n === 'task') { await shop.command(i); return true; }
   if (MOD.has(n)) { await mod.slash(i); return true; }
   if (n === 'prefix') { await prefix.command(i); return true; }
+  if (n === 'help' || n === 'الاوامر') { await help.command(i); return true; }
+  if (n === 'autoreply') { await autoreply.command(i); return true; }
+  if (n === 'archive') { await archive.command(i); return true; }
+  if (n === 'rolecmd') { await rolecmd.command(i); return true; }
   if (n === 'music') {
     const s = db.guild(i.guildId).settings, sub = i.options.getSubcommand();
     s.musicBots ||= [];
