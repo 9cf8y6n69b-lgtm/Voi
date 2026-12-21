@@ -25,6 +25,10 @@ const shop = require('./src/shop');
 const jail = require('./src/jail');
 const msglog = require('./src/msglog');
 const prefix = require('./src/prefix');
+const autoreply = require('./src/autoreply');
+const archive = require('./src/archive');
+const rolecmd = require('./src/rolecmd');
+const help = require('./src/help');
 const dashboard = require('./src/dashboard');
 
 const PORT = parseInt(process.env.PORT) || 3000;
@@ -57,7 +61,12 @@ function makeClient(withContent) {
   client.on(Events.MessageCreate, m => {
     try { sticky.onMessage(client, m); eco.onMessage(client, m); } catch (e) { console.error('[msg]', e); }
     msglog.onCreate(m).catch(() => {});
-    if (withContent) prefix.onMessage(client, m).catch(e => console.error('[prefix]', e));
+    if (withContent) {
+      prefix.onMessage(client, m).catch(e => console.error('[prefix]', e));
+      rolecmd.onMessage(client, m).catch(e => console.error('[rolecmd]', e));
+      archive.onMessage(client, m).catch(e => console.error('[archive]', e));
+      try { autoreply.onMessage(client, m); } catch (e) { console.error('[autoreply]', e); }
+    }
   });
   client.on(Events.MessageDelete, m => { msglog.onDelete(m).catch(e => console.error('[msglog]', e)); });
   client.on(Events.MessageUpdate, async (o, n) => {
@@ -78,6 +87,8 @@ function makeClient(withContent) {
       if (id.startsWith('e:')) return await eco.handle(i);
       if (id.startsWith('t:')) return await top.handle(i, client);
       if (id.startsWith('sh:')) return await shop.handle(i);
+      if (id.startsWith('ar:')) return await autoreply.handle(i);
+      if (id.startsWith('hp:')) return await help.handle(i);
       if (id.startsWith('s:')) return await status.handle(i, client);
     } catch (e) {
       console.error('[interaction]', e);
