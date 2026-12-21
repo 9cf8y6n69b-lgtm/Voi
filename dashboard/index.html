@@ -94,13 +94,17 @@ a{color:inherit;text-decoration:none}
 .pw button{position:absolute;inset-inline-end:8px;top:50%;transform:translateY(-50%);background:transparent;border:0;color:var(--mut);padding:8px;cursor:pointer}
 .warn{background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:14px;font-size:13px;color:#d8dae0}
 
+.burger{display:none}
+.ov{position:fixed;inset:0;background:rgba(0,0,0,.55);backdrop-filter:blur(3px);opacity:0;pointer-events:none;transition:.25s;z-index:25}
 @media(max-width:880px){
-  aside{inset-block:auto 0;inset-inline:0;width:auto;height:68px;flex-direction:row;padding:8px 10px calc(8px + env(safe-area-inset-bottom));border-inline-end:0;border-top:1px solid var(--line);background:rgba(10,10,12,.88)}
-  .logo,.foot{display:none}
-  nav{flex-direction:row;overflow-x:auto;gap:6px;width:100%;scrollbar-width:none}nav::-webkit-scrollbar{display:none}
-  nav button{flex-direction:column;gap:3px;padding:7px 12px;font-size:11px;min-width:68px;justify-content:center;text-align:center;width:auto}
-  main{margin-inline-start:0;padding:18px 14px 96px}
-  .top h1{font-size:22px}
+  .burger{display:inline-flex;align-items:center;justify-content:center;width:46px;height:46px;padding:0;border-radius:14px}
+  aside{width:min(84vw,310px);padding-top:calc(22px + env(safe-area-inset-top));transform:translateX(100%);transition:transform .28s cubic-bezier(.2,.8,.2,1);z-index:30;box-shadow:-20px 0 60px rgba(0,0,0,.55);background:rgba(14,14,17,.97)}
+  body.menu aside{transform:none}
+  body.menu .ov{opacity:1;pointer-events:auto}
+  main{margin-inline-start:0;padding:0 14px 40px}
+  .top{position:sticky;top:0;z-index:15;margin:0 -14px 16px;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;background:rgba(9,9,11,.82);backdrop-filter:blur(16px);border-bottom:1px solid var(--line)}
+  .top h1{font-size:20px}
+  .top .sub{display:none}
 }
 </style>
 </head>
@@ -126,6 +130,9 @@ const IC = {
   eyeoff:'<path d="M3 3l18 18M10.6 6.2A9.8 9.8 0 0 1 12 6c6.4 0 10 6 10 6a17 17 0 0 1-3.2 3.9M6.4 7.8C3.9 9.5 2 12 2 12s3.6 6 10 6c1.4 0 2.7-.3 3.8-.8"/>',
   trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
   send:'<path d="M21 3L3 11l7 3 3 7z"/>',
+  menu:'<path d="M4 7h16M4 12h16M4 17h16"/>',
+  sliders:'<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  chat:'<path d="M4 5h16v11H9l-5 4z"/>',
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24">${IC[n]}</svg>`;
 let G = null, GUILDS = [], TAB = 'overview', INFO = null;
@@ -172,17 +179,19 @@ async function boot() {
   shell(); show(TAB);
 }
 
-const TABS = [['overview', 'نظرة عامة', 'home'], ['social', 'السوشل', 'link'], ['bots', 'البوتات', 'bot'], ['status', 'الحالة', 'pulse'], ['jail', 'السجن', 'lock'], ['eco', 'النقاط', 'coin'], ['shop', 'المتجر', 'cart'], ['backup', 'النسخ', 'box'], ['settings', 'الإعدادات', 'gear']];
+const TABS = [['overview', 'نظرة عامة', 'home'], ['config', 'الضبط', 'sliders'], ['auto', 'الردود', 'chat'], ['social', 'السوشل', 'link'], ['bots', 'البوتات', 'bot'], ['status', 'الحالة', 'pulse'], ['jail', 'السجن', 'lock'], ['eco', 'النقاط', 'coin'], ['shop', 'المتجر', 'cart'], ['backup', 'النسخ', 'box'], ['settings', 'المحتوى', 'gear']];
 function shell() {
-  $('#app').innerHTML = `<aside><div class="logo"><div class="mark">L</div><div><b>TEEM LEO</b><small>DASHBOARD</small></div></div>
+  $('#app').innerHTML = `<div class="ov" id="ov"></div><aside><div class="logo"><div class="mark">L</div><div><b>TEEM LEO</b><small>DASHBOARD</small></div></div>
     <nav>${TABS.map(([k, n, i]) => `<button data-t="${k}">${ic(i)}<span>${n}</span></button>`).join('')}</nav>
     <div class="foot"><button class="b sm" id="out" style="width:100%;justify-content:center">تسجيل خروج</button></div></aside>
-    <main><div class="top"><div><h1 id="ttl"></h1><div class="sub" id="sub"></div></div>
+    <main><div class="top"><div class="acts" style="align-items:center;gap:12px;flex-wrap:nowrap"><button class="b burger" id="burger" aria-label="القائمة">${ic('menu')}</button><div><h1 id="ttl"></h1><div class="sub" id="sub"></div></div></div>
     <div class="acts"><select id="gsel" style="width:auto;min-width:170px">${GUILDS.map(g => `<option value="${g.id}" ${g.id === G ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></div></div>
     <div id="main"></div></main>`;
   $('#gsel').onchange = async e => { G = e.target.value; INFO = await api('guild?id=' + G).catch(() => null); show(TAB); };
   $('#out').onclick = async () => { await api('logout', {}).catch(() => {}); login(); };
-  document.querySelectorAll('aside nav button').forEach(b => b.onclick = () => show(b.dataset.t));
+  document.querySelectorAll('aside nav button').forEach(b => b.onclick = () => { document.body.classList.remove('menu'); show(b.dataset.t); });
+  $('#burger').onclick = () => document.body.classList.toggle('menu');
+  $('#ov').onclick = () => document.body.classList.remove('menu');
 }
 function show(t) {
   TAB = t;
@@ -294,6 +303,135 @@ const views = {
       <div class="card"><h2>${ic('coin')} المهام (${s.tasks.length})</h2>${s.tasks.map(t => `<div class="row"><div><b>${esc(t.name)}</b><div class="mut">+${t.reward} نقطة · ${t.claims} استلموا</div></div><button class="b sm" data-dt="${t.id}">حذف</button></div>`).join('') || empty('ما فيه مهام — <code>/task add</code>')}</div>`);
     document.querySelectorAll('[data-di]').forEach(b => b.onclick = async () => { if (confirm('حذف المنتج؟')) { await act(() => api('shop/remove', { guild: G, id: b.dataset.di })); show('shop'); } });
     document.querySelectorAll('[data-dt]').forEach(b => b.onclick = async () => { if (confirm('حذف المهمة؟')) { await act(() => api('task/remove', { guild: G, id: b.dataset.dt })); show('shop'); } });
+  },
+
+  async config() {
+    const c = await api('config?guild=' + G), I = INFO || {};
+    const nm = (list, id) => (list || []).find(x => x.id === id)?.name || id;
+    const opts = (list, cur, none) => (none === undefined ? '' : `<option value="">${none}</option>`) + (list || []).map(x => `<option value="${x.id}" ${x.id === cur ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+    const LOGS = [['join', 'دخول فويس'], ['leave', 'خروج / فصل'], ['move', 'نقل'], ['mute', 'ميوت'], ['deafen', 'دفن'], ['room', 'إنشاء / حذف الرومات'], ['trust', 'توثيق / حظر الرومات'], ['mod', 'الإدارة (باند/تايم/تحذير)'], ['jail', 'السجن'], ['violation', 'المخالفات الصوتية'], ['msgdelete', 'حذف رسائل'], ['msgedit', 'تعديل رسائل'], ['msgimage', 'حذف صور']];
+    const NUM = [['restoreBase', 'سعر الاسترجاع الأساسي'], ['restorePer', 'زيادة السعر لكل يوم'], ['chatPts', 'نقاط الرسالة'], ['chatCooldown', 'ثواني بين رسائل النقاط'], ['chatCap', 'حد نقاط الشات اليومي'], ['voicePts', 'نقاط الفويس بالدقيقة'], ['voiceCap', 'حد نقاط الفويس اليومي']];
+    const chip = (list, attr, id) => `<button class="b sm" ${attr}="${id}">${esc(nm(list, id))} ✕</button>`;
+    const chips = (list, attr, ids) => (ids || []).map(id => chip(list, attr, id)).join(' ') || '<span class="mut">—</span>';
+    const save = (section, data, msg = 'تم الحفظ') => act(() => api('config', { guild: G, section, ...data }), msg);
+    const reload = async (section, data, msg) => { const r = await save(section, data, msg); if (r) show('config'); };
+    put(`
+    <div class="card"><h2>${ic('sliders')} الرومات المؤقتة</h2><div class="form">
+      <div><label>روم الإنشاء (فويس)</label><select id="v_c">${opts(I.voices, c.voice.creator, '— بدون —')}</select></div>
+      <div><label>الكاتجوري</label><select id="v_k">${opts(I.categories, c.voice.category, '— نفس كاتجوري روم الإنشاء —')}</select></div>
+      <div><label>انشر لوحة التحكم في روم (اختياري)</label><select id="v_p">${opts(I.channels, '', '— لا تنشر —')}</select></div></div>
+      <p><button class="b p" id="v_go">حفظ</button></p></div>
+
+    <div class="card"><h2>${ic('box')} اللوقات</h2><div class="mut" style="margin-bottom:12px">اختر روم لكل نوع (يدعم المنتدى). يحفظ تلقائياً.</div><div class="form">
+      ${LOGS.map(([k, n]) => `<div><label>${n}</label><select data-log="${k}">${opts(I.logChannels, c.logs[k], '— بدون —')}</select></div>`).join('')}</div></div>
+
+    <div class="card"><h2>${ic('lock')} البلاغات</h2><div class="form">
+      <div><label>روم البلاغات</label><select id="r_c">${opts(I.channels, c.report.channel, '— بدون —')}</select></div>
+      <div><label>رتبة المنشن</label><select id="r_r">${opts(I.roles, c.report.role, '— بدون —')}</select></div></div>
+      <p><button class="b p" id="r_go">حفظ</button></p></div>
+
+    <div class="card"><h2>${ic('send')} الأوامر النصية (البريفكس)</h2><div class="form">
+      <div><label>البريفكس</label><input id="px_v" maxlength="5" value="${esc(c.prefix.value)}"></div>
+      <div><label>الوضع</label><select id="px_m"><option value="prefix" ${c.prefix.mode === 'prefix' ? 'selected' : ''}>بريفكس فقط</option><option value="none" ${c.prefix.mode === 'none' ? 'selected' : ''}>بدون بريفكس فقط</option><option value="both" ${c.prefix.mode === 'both' ? 'selected' : ''}>الاثنين</option></select></div></div>
+      <p><button class="b p" id="px_go">حفظ</button></p></div>
+
+    <div class="card"><h2>${ic('coin')} النقاط والستريك</h2><div class="form">
+      <div><label>روم الستريك</label><select id="e_s">${opts(I.channels, c.eco.streakChannel, '— بدون —')}</select></div>
+      ${NUM.map(([k, n]) => `<div><label>${n}</label><input id="n_${k}" type="number" min="0" value="${c.eco[k]}"></div>`).join('')}</div>
+      <p><button class="b p" id="e_go">حفظ</button></p>
+      <div class="form" style="margin-top:6px"><div><label>انشر التوب المتحرك في روم</label><select id="e_tc">${opts(I.channels, '', undefined)}</select></div></div>
+      <p><button class="b" id="e_top">نشر التوب</button></p></div>
+
+    <div class="card"><h2>${ic('lock')} السجن</h2>
+      ${c.jail.configured ? '<span class="pill on">مفعّل</span>' : '<div class="warn" style="background:var(--s1);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:12px">السجن غير مجهّز بعد.</div>'}
+      <p><button class="b ${c.jail.configured ? '' : 'p'}" id="j_setup">${c.jail.configured ? 'إعادة تجهيز / تطبيق الإخفاء' : 'تجهيز السجن'}</button></p>
+      <div class="form"><div><label>مصدر القرآن (رابط مجلد mp3)</label><input id="j_q" value="${esc(c.jail.quran)}" style="direction:ltr;text-align:left"></div>
+      <div><label>مدد المخالفات المتصاعدة</label><input id="j_d" value="${esc(c.jail.durations)}" style="direction:ltr;text-align:left"></div></div>
+      <p><button class="b p" id="j_go">حفظ</button></p>
+      <div class="form"><div><label>رتب مستثناة من السجن</label><div class="acts" style="margin-bottom:8px">${chips(I.roles, 'data-ir', c.jail.immune)}</div><div class="acts"><select id="j_i" style="flex:1">${opts(I.roles, '', '— اختر رتبة —')}</select><button class="b sm" id="j_ia">إضافة</button></div></div>
+      <div><label>رتب يحتفظ فيها السجين</label><div class="acts" style="margin-bottom:8px">${chips(I.roles, 'data-kr', c.jail.keep)}</div><div class="acts"><select id="j_k" style="flex:1">${opts(I.roles, '', '— اختر رتبة —')}</select><button class="b sm" id="j_ka">إضافة</button></div></div></div></div>
+
+    <div class="card"><h2>${ic('users')} رتب التحذيرات</h2><div class="form">
+      ${[1, 2, 3].map(n => `<div><label>التحذير ${n}${n === 3 ? ' وما بعده' : ''}</label><select id="m_${n}">${opts(I.roles, c.mod.warnRoles[n - 1], '— بدون —')}</select></div>`).join('')}</div>
+      <p><button class="b p" id="m_go">حفظ</button></p></div>
+
+    <div class="card"><h2>${ic('bot')} بوتات الموسيقى</h2>
+      <div class="acts" style="margin-bottom:12px">${(c.music.map(x => `<button class="b sm" data-mr="${x.id}">${esc(x.name)} ✕</button>`).join(' ')) || '<span class="mut">ما فيه بوتات</span>'}</div>
+      <div class="acts"><input id="mu_id" inputmode="numeric" placeholder="آيدي بوت الموسيقى" style="flex:1"><button class="b" id="mu_add">إضافة</button></div></div>
+
+    <div class="card"><h2>${ic('box')} الأرشيف</h2><div class="form">
+      <div><label>روم الأرشيف</label><select id="a_c">${opts(I.channels, c.archive.channel, '— بدون —')}</select></div>
+      <div><label>الشكل</label><select id="a_m"><option value="message" ${c.archive.mode === 'message' ? 'selected' : ''}>رسالة</option><option value="file" ${c.archive.mode === 'file' ? 'selected' : ''}>ملف</option><option value="both" ${c.archive.mode === 'both' ? 'selected' : ''}>رسالة + ملف</option></select></div></div>
+      <p><button class="b p" id="a_go">حفظ</button></p>
+      <label>رتب مسموح لها بالأرشفة (غير إدارة الرسائل)</label><div class="acts" style="margin-bottom:8px">${chips(I.roles, 'data-ar', c.archive.roles)}</div>
+      <div class="acts"><select id="a_r" style="flex:1">${opts(I.roles, '', '— اختر رتبة —')}</select><button class="b sm" id="a_ra">إضافة</button></div>
+      <div class="mut" style="margin-top:10px">الطريقة: رد على الرسالة واكتب <code>ارشيف</code>، أو اكتب <code>ارشيف</code> مع آيدي الرسالة/رابطها.</div></div>
+
+    <div class="card"><h2>${ic('users')} أوامر الرتب (مثل: صور @عضو)</h2>
+      ${c.rolecmds.map(x => `<div class="row"><div><b>${esc(x.word)}</b> ← ${esc(nm(I.roles, x.roleId))}${x.removeWord ? ` <span class="mut">· سحب: ${esc(x.removeWord)}</span>` : ''}<div class="mut">${x.allowed.length ? 'مسموح: ' + x.allowed.map(r => esc(nm(I.roles, r))).join('، ') : 'إدارة الرتب فقط'}</div></div><button class="b sm" data-rcr="${x.id}">حذف</button></div>`).join('') || '<div class="empty">ما فيه أوامر</div>'}
+      <div class="form" style="margin-top:14px"><div><label>الكلمة</label><input id="rc_w" placeholder="صور"></div>
+      <div><label>الرتبة اللي تنعطى</label><select id="rc_r">${opts(I.roles, '', '— اختر —')}</select></div>
+      <div><label>كلمة سحب الرتبة (اختياري)</label><input id="rc_rm" placeholder="سحب صور"></div>
+      <div><label>رتبة تقدر تستخدمه (اختياري)</label><select id="rc_a">${opts(I.roles, '', '— إدارة الرتب فقط —')}</select></div></div>
+      <div style="margin-top:12px"><label>رد بعد الإعطاء: {target} {role} {user} (اختياري)</label><input id="rc_t"></div>
+      <p><button class="b p" id="rc_go">إضافة</button></p></div>
+
+    <div class="card"><h2>${ic('cart')} لوق المتجر</h2><div class="form"><div><label>روم لوق المشتريات والطلبات</label><select id="sl_c">${opts(I.channels, c.shopLog, '— بدون —')}</select></div></div>
+      <p><button class="b p" id="sl_go">حفظ</button></p></div>`);
+
+    $('#v_go').onclick = () => save('voice', { creator: $('#v_c').value, category: $('#v_k').value, panel: $('#v_p').value });
+    document.querySelectorAll('[data-log]').forEach(s => s.onchange = () => save('logs', { key: s.dataset.log, channel: s.value }));
+    $('#r_go').onclick = () => save('report', { channel: $('#r_c').value, role: $('#r_r').value });
+    $('#px_go').onclick = () => save('prefix', { value: $('#px_v').value, mode: $('#px_m').value });
+    $('#e_go').onclick = () => save('eco', Object.fromEntries([...NUM.map(([k]) => [k, $('#n_' + k).value]), ['streakChannel', $('#e_s').value]]));
+    $('#e_top').onclick = () => $('#e_tc').value ? save('top', { channel: $('#e_tc').value }, 'تم نشر التوب') : toast('⚠ اختر الروم أول');
+    $('#j_setup').onclick = async () => { if (confirm('تجهيز السجن؟ ينشئ الرتبة والرومات ويخفي الرومات عن السجين (ياخذ دقايق).')) await save('jail-setup', {}, 'تم تجهيز السجن'); };
+    $('#j_go').onclick = () => save('jail', { quran: $('#j_q').value, durations: $('#j_d').value });
+    $('#j_ia').onclick = () => $('#j_i').value && reload('jail', { immuneAdd: $('#j_i').value });
+    $('#j_ka').onclick = () => $('#j_k').value && reload('jail', { keepAdd: $('#j_k').value });
+    document.querySelectorAll('[data-ir]').forEach(b => b.onclick = () => reload('jail', { immuneRemove: b.dataset.ir }));
+    document.querySelectorAll('[data-kr]').forEach(b => b.onclick = () => reload('jail', { keepRemove: b.dataset.kr }));
+    $('#m_go').onclick = () => save('mod', { l1: $('#m_1').value, l2: $('#m_2').value, l3: $('#m_3').value });
+    $('#mu_add').onclick = () => reload('music', { action: 'add', id: $('#mu_id').value.trim() });
+    document.querySelectorAll('[data-mr]').forEach(b => b.onclick = () => reload('music', { action: 'remove', id: b.dataset.mr }));
+    $('#a_go').onclick = () => save('archive', { channel: $('#a_c').value, mode: $('#a_m').value });
+    $('#a_ra').onclick = () => $('#a_r').value && reload('archive', { roleAdd: $('#a_r').value });
+    document.querySelectorAll('[data-ar]').forEach(b => b.onclick = () => reload('archive', { roleRemove: b.dataset.ar }));
+    $('#rc_go').onclick = () => reload('rolecmd-add', { word: $('#rc_w').value, role: $('#rc_r').value, removeWord: $('#rc_rm').value, allowed: $('#rc_a').value, reply: $('#rc_t').value }, 'تمت الإضافة');
+    document.querySelectorAll('[data-rcr]').forEach(b => b.onclick = () => reload('rolecmd-remove', { id: b.dataset.rcr }, 'تم الحذف'));
+    $('#sl_go').onclick = () => save('shoplog', { channel: $('#sl_c').value });
+  },
+
+  async auto() {
+    const r = await api('autoreply?guild=' + G), I = INFO || {}, rules = r.rules;
+    const nm = (list, id) => (list || []).find(x => x.id === id)?.name || id;
+    put(`<div class="card"><h2>${ic('chat')} <span id="ar_title">رد تلقائي جديد</span></h2><div class="form">
+      <div><label>الكلمات (افصل بينها بـ |)</label><input id="ar_t" placeholder="سلام عليكم | السلام عليكم"></div>
+      <div><label>طريقة المطابقة</label><select id="ar_m"><option value="contains">موجودة بجملة (الرسالة تحتوي الكلمة)</option><option value="exact">نفس الكلمة فقط (الرسالة كلها)</option></select></div>
+      <div><label>الرومات (اتركها بدون اختيار = كل الرومات)</label><select id="ar_c" multiple size="5">${(I.channels || []).map(c => `<option value="${c.id}"># ${esc(c.name)}</option>`).join('')}</select></div>
+      <div><label>رتبة مطلوبة (فاضي = يرد على الجميع)</label><select id="ar_r"><option value="">— الجميع —</option>${(I.roles || []).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></div>
+      <div><label>انتظار بين الردود لنفس العضو (ثواني)</label><input id="ar_cd" type="number" min="0" value="30"></div></div>
+      <div style="margin-top:14px"><label>الرد — يدعم {user} {server} {channel}</label><textarea id="ar_rep" style="min-height:110px"></textarea></div>
+      <input type="hidden" id="ar_id">
+      <p class="acts"><button class="b p" id="ar_save">${ic('send')} حفظ</button><button class="b" id="ar_new">جديد</button></p></div>
+      <div class="card"><h2>الردود (${rules.length})</h2>${rules.map(x => `<div class="row"><div style="min-width:0;flex:1"><b>${esc(x.trigger)}</b> <span class="pill">${x.match === 'exact' ? 'نفس الكلمة' : 'بجملة'}</span>
+        <div class="mut">${x.channels.length ? x.channels.map(c => '#' + esc(nm(I.channels, c))).join(' ') : 'كل الرومات'} · ${x.roleId ? esc(nm(I.roles, x.roleId)) : 'الجميع'} · انتظار ${x.cooldown}ث</div>
+        <div class="mut" style="white-space:pre-wrap">${esc(x.reply.slice(0, 160))}</div></div>
+        <div class="acts"><button class="b sm" data-e="${x.id}">تعديل</button><button class="b sm" data-d="${x.id}">حذف</button></div></div>`).join('') || '<div class="empty">ما فيه ردود — أضف أول رد من فوق</div>'}</div>`);
+    const fill = x => {
+      $('#ar_title').textContent = x ? 'تعديل رد' : 'رد تلقائي جديد';
+      $('#ar_id').value = x?.id || ''; $('#ar_t').value = x?.trigger || ''; $('#ar_m').value = x?.match || 'contains'; $('#ar_rep').value = x?.reply || '';
+      $('#ar_r').value = x?.roleId || ''; $('#ar_cd').value = x?.cooldown ?? 30;
+      [...$('#ar_c').options].forEach(o => o.selected = !!x && x.channels.includes(o.value));
+      if (x) window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    $('#ar_new').onclick = () => fill(null);
+    $('#ar_save').onclick = async () => {
+      const res = await act(() => api('autoreply', { guild: G, rule: { id: $('#ar_id').value || undefined, trigger: $('#ar_t').value, match: $('#ar_m').value, reply: $('#ar_rep').value, channels: [...$('#ar_c').selectedOptions].map(o => o.value), roleId: $('#ar_r').value, cooldown: $('#ar_cd').value } }), 'تم حفظ الرد');
+      if (res) show('auto');
+    };
+    document.querySelectorAll('[data-e]').forEach(b => b.onclick = () => fill(rules.find(x => x.id === b.dataset.e)));
+    document.querySelectorAll('[data-d]').forEach(b => b.onclick = async () => { if (confirm('حذف الرد؟')) { await act(() => api('autoreply', { guild: G, action: 'remove', id: b.dataset.d }), 'تم الحذف'); show('auto'); } });
   },
 
   async backup() {
